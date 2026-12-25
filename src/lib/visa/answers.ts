@@ -11,9 +11,18 @@ export type Errors = Record<string, string>;
 const MAX_ROWS = 30;
 const NO_ROW: Row = {};
 const COUNTRY_NAMES = new Map(COUNTRIES);
-const FIELDS = new Map(
-  SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields)).map((f) => [f.id, f]),
-);
+
+// Most functions take the sections of the application's form: the usual ones,
+// plus any extra forms of its own (see extra-forms.ts).
+const maps = new WeakMap<Section[], Map<string, Field>>();
+function fieldsOf(sections: Section[]) {
+  let map = maps.get(sections);
+  if (!map) {
+    map = new Map(sections.flatMap((s) => s.groups.flatMap((g) => g.fields)).map((f) => [f.id, f]));
+    maps.set(sections, map);
+  }
+  return map;
+}
 
 /**
  * Each entry of a list has an id of its own, kept in `_id`, so its uploads stay
@@ -27,35 +36,35 @@ export const rowFileKey = (list: Field, row: Row, index: number, inner: Field) =
   `${list.id}.${rowId(row, index)}.${inner.id}`;
 
 /** The upload field behind a key, which is a field id or a rowFileKey. */
-function fileField(key: string): Field | undefined {
+function fileField(sections: Section[], key: string): Field | undefined {
   const [id, row, innerId, ...rest] = key.split(".");
-  const field = FIELDS.get(id);
+  const field = getField(sections, id);
   if (row === undefined) return field?.type === "files" ? field : undefined;
   if (rest.length || !ROW_ID.test(row)) return;
   const inner = field?.fields?.find((f) => f.id === innerId);
   return inner?.type === "files" ? inner : undefined;
 }
 
-export const isFileField = (key: string) => fileField(key) !== undefined;
+const isFileField = (sections: Section[], key: string) => fileField(sections, key) !== undefined;
 
 /** What may be uploaded to a field, or undefined if it takes no files. */
-export function allowedFileTypes(key: string) {
-  const field = fileField(key);
+export function allowedFileTypes(sections: Section[], key: string) {
+  const field = fileField(sections, key);
   return field && (field.fileTypes ?? SCANS);
 }
 
 /** File answers are worked out from the files table, so they are never saved. */
-export const withoutFiles = (answers: Answers): Answers =>
-  Object.fromEntries(Object.entries(answers).filter(([id]) => !isFileField(id)));
+export const withoutFiles = (sections: Section[], answers: Answers): Answers =>
+  Object.fromEntries(Object.entries(answers).filter(([id]) => !isFileField(sections, id)));
 
-export const getField = (id: string) => FIELDS.get(id);
+export const getField = (sections: Section[], id: string) => fieldsOf(sections).get(id);
 
 export const maxLength = (field: Field) =>
   field.max ?? (field.type === "textarea" ? 2000 : 150);
 
 // ---------------------------------------------------------------- cleaning
 
-function cleanText(field: Field, raw: unknown): string {
+export function cleanText(field: Field, raw: unknown): string {
   if (typeof raw !== "string") return "";
   const value = raw
     .normalize("NFC")
@@ -104,11 +113,11 @@ function cleanValue(field: Field, raw: unknown): Value {
 }
 
 /** Merges untrusted changes into saved answers. Unknown fields are ignored. */
-export function applyChanges(saved: Answers, changes: unknown): Answers {
+export function applyChanges(sections: Section[], saved: Answers, changes: unknown): Answers {
   const result = { ...saved };
   if (typeof changes !== "object" || changes === null) return result;
   for (const [id, raw] of Object.entries(changes)) {
-    const field = FIELDS.get(id);
+    const field = getField(sections, id);
     if (!field || field.type === "files") continue;
     const value = cleanValue(field, raw);
     if (value.length) result[id] = value;
@@ -133,9 +142,9 @@ export const visibleRowFields = (list: Field, answers: Answers, row: Row) =>
   (list.fields ?? []).filter((inner) => inner.when?.(answers, row) ?? true);
 
 /** Keeps only answers to questions that apply. Used when submitting. */
-export function dropHidden(answers: Answers): Answers {
+export function dropHidden(sections: Section[], answers: Answers): Answers {
   const result: Answers = {};
-  for (const section of SECTIONS)
+  for (const section of sections)
     for (const group of visibleGroups(section, answers))
       for (const field of group.fields) {
         const value = answers[field.id];
@@ -239,8 +248,8 @@ export function sectionErrors(section: Section, answers: Answers): Errors {
   );
 }
 
-export const completedSections = (answers: Answers) =>
-  SECTIONS.filter((s) => !Object.keys(sectionErrors(s, answers)).length).length;
+export const completedSections = (sections: Section[], answers: Answers) =>
+  sections.filter((s) => !Object.keys(sectionErrors(s, answers)).length).length;
 
 // -------------------------------------------------------------- formatting
 
@@ -260,9 +269,9 @@ export function formatText(field: Field, value: string): string {
   return value;
 }
 
-/** Displayed text for a saved single-value answer, by field id. */
+/** Displayed text for a saved single-value answer to one of the usual questions. */
 export function displayAnswer(answers: Answers, id: string) {
-  const field = FIELDS.get(id);
+  const field = getField(SECTIONS, id);
   const value = answers[id];
   return field && typeof value === "string" ? formatText(field, value) : "";
 }

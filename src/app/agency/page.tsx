@@ -9,6 +9,7 @@ import { formatTime, overview, STATUS_LABELS, statusOf, type Status } from "@/li
 import { ApplicationRow } from "../application-row";
 import { Header } from "../header";
 import { BADGE, BADGE_COLOURS, CELL, FRAME, HEAD, PINNED, TABLE } from "../table-styles";
+import { AgencyTabs } from "./agency-tabs";
 import { AutoRefresh } from "./auto-refresh";
 import { McpAddress } from "./mcp-address";
 
@@ -39,6 +40,7 @@ async function Queue() {
     <>
       <AutoRefresh seconds={15} />
       <Header email={agency.email} home="/agency" />
+      <AgencyTabs current="/agency" />
       <main className="w-full px-6 py-8 lg:px-10">
         <h1 className="text-2xl font-semibold">Applications</h1>
         {addresses.length > 0 && <McpAddress addresses={addresses} />}

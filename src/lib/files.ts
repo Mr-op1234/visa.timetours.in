@@ -1,9 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { recordChange } from "./changes";
 import { dataDir, getDb } from "./db";
+import { sectionsOf } from "./extra-forms";
 import {
   FILE_ERRORS,
   FILE_TYPES,
@@ -57,14 +58,14 @@ const cleanName = (name: string) =>
 
 /**
  * Whose request it is. Travellers reach only their own applications, and change
- * files only while it is a draft. The agency reads only submitted ones and those
- * it sent back, and changes only submitted ones not yet confirmed.
+ * files only while it is a draft. The agency reads only submitted ones, those it
+ * sent back, and profiles, and changes only submitted ones not yet confirmed.
  */
 export type Visitor = { travellerId: number } | "agency";
 
 const mayRead = (visitor: Visitor) =>
   visitor === "agency"
-    ? { rule: "(a.status = 'submitted' OR a.returned_at IS NOT NULL)", values: [] }
+    ? { rule: "(a.status = 'submitted' OR a.returned_at IS NOT NULL OR a.kind = 'profile')", values: [] }
     : { rule: "a.traveller_id = ?", values: [visitor.travellerId] };
 
 const mayChange = (visitor: Visitor) =>
@@ -84,7 +85,7 @@ function recordFileChange(
     .prepare("SELECT 1 FROM applications WHERE id = ? AND submitted_at IS NOT NULL")
     .get(applicationId);
   if (!recorded) return;
-  const label = describeTarget(file.field) ?? "Document";
+  const label = describeTarget(sectionsOf(applicationId), file.field) ?? "Document";
   if (what === "Added") recordChange(by, applicationId, label, "", `Added ${file.name}`);
   else recordChange(by, applicationId, label, file.name, "Removed");
 }
@@ -180,6 +181,34 @@ export async function deleteFileFor(
     .immediate();
   if (deleted) await removeFromDisk([id]);
   return deleted;
+}
+
+/**
+ * Gives an application its own copies of files from another of the traveller's
+ * forms. Call the returned function to save them, once the application exists.
+ */
+export async function copyFiles(files: FileInfo[]) {
+  const copies = files.map((file) => ({ ...file, from: file.id, id: randomUUID() }));
+  try {
+    for (const { id, from } of copies)
+      // A link shares the disk space. Files never change, and deleting one
+      // leaves the other, so it is as good as a copy.
+      await link(filePath(from), filePath(id)).catch(() => copyFile(filePath(from), filePath(id)));
+  } catch (cause) {
+    await removeFromDisk(copies.map((file) => file.id));
+    throw cause;
+  }
+  return {
+    save(applicationId: string) {
+      const insert = getDb().prepare(
+        `INSERT INTO files (id, application_id, field, name, type, size, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const { id, field, name, type, size } of copies)
+        insert.run(id, applicationId, field, name, type, size, Date.now());
+    },
+    discard: () => removeFromDisk(copies.map((file) => file.id)),
+  };
 }
 
 export async function removeFromDisk(ids: string[]) {

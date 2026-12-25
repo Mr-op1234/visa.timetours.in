@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CommentList } from "@/app/comment-list";
 import { sectionErrors } from "@/lib/visa/answers";
-import { SECTIONS } from "@/lib/visa/sections";
+import { EXTRA, EXTRA_TITLE, type ExtraForm } from "@/lib/visa/extra-forms";
+import { sectionsFor, type FormKind } from "@/lib/visa/profile";
 import type { FileInfo } from "@/lib/visa/files";
-import { describeTarget, fieldPath, formatTime, sectionOf, type Comment } from "@/lib/visa/review";
-import type { Answers, Value } from "@/lib/visa/types";
+import {
+  describeTarget,
+  fieldPath,
+  formatTime,
+  sectionOf,
+  type Comment,
+} from "@/lib/visa/review";
+import type { Answers, Section, Value } from "@/lib/visa/types";
 import { submit } from "../actions";
 import { inputId } from "./input-id";
 import { SectionFields } from "./section-fields";
@@ -16,23 +23,30 @@ import { Summary } from "./summary";
 import { useAutosave, type SaveState } from "./use-autosave";
 
 const REVIEW = "review";
-const STEPS = [...SECTIONS.map(({ id, title }) => ({ id, title })), { id: REVIEW, title: "Review and submit" }];
 
 const PRIMARY =
   "cursor-pointer rounded-md bg-teal-800 px-6 py-2.5 font-medium text-white hover:bg-teal-900 disabled:cursor-not-allowed disabled:opacity-60";
 const SECONDARY =
   "cursor-pointer rounded-md border border-slate-400 px-6 py-2.5 font-medium text-slate-800 hover:bg-slate-50";
 
+/** Fills in an application, or the traveller's profile, page by page. */
 export function ApplicationForm({
+  kind,
   id,
   saved,
   savedFiles,
+  extraForms,
+  startAtReview,
   returned,
   comments,
 }: {
+  kind: FormKind;
   id: string;
   saved: Answers;
   savedFiles: FileInfo[];
+  extraForms: ExtraForm[];
+  /** Opens the last page instead of the first. */
+  startAtReview: boolean;
   /** Sent back by the agency, whose comments say what to correct. */
   returned: boolean;
   comments: Comment[];
@@ -41,18 +55,35 @@ export function ApplicationForm({
   const [files, setFiles] = useState(savedFiles);
   const [showMissing, setShowMissing] = useState(false);
   const { state, queue, flush } = useAutosave(id);
+  const sections = useMemo(
+    () => sectionsFor({ kind, extraForms }),
+    [kind, extraForms],
+  );
+  const steps = [
+    ...sections.map((s) => ({ id: s.id, title: s.title })),
+    {
+      id: REVIEW,
+      title: kind === "profile" ? "Check and save" : "Review and submit",
+    },
+  ];
 
   // The current step lives in the URL, so Back and reload work.
-  const requested = useSearchParams().get("step") ?? (returned ? REVIEW : null);
-  const index = Math.max(0, STEPS.findIndex((step) => step.id === requested));
-  const step = STEPS[index];
-  const section = SECTIONS.find((s) => s.id === step.id);
+  const requested =
+    useSearchParams().get("step") ?? (startAtReview ? REVIEW : null);
+  const index = Math.max(
+    0,
+    steps.findIndex((step) => step.id === requested),
+  );
+  const step = steps[index];
+  const section = sections.find((s) => s.id === step.id);
 
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusNext = useRef<string | null>(null);
 
-  const errors = Object.fromEntries(SECTIONS.map((s) => [s.id, sectionErrors(s, answers)]));
+  const errors = Object.fromEntries(
+    sections.map((s) => [s.id, sectionErrors(s, answers)]),
+  );
   const reviewed = showMissing || step.id === REVIEW;
 
   function goTo(stepId: string, fieldPath?: string) {
@@ -98,7 +129,9 @@ export function ApplicationForm({
     setFiles((current) => current.filter((file) => file.id !== fileId));
     setAnswers((current) => ({
       ...current,
-      [fieldId]: ((current[fieldId] as string[]) ?? []).filter((other) => other !== fileId),
+      [fieldId]: ((current[fieldId] as string[]) ?? []).filter(
+        (other) => other !== fileId,
+      ),
     }));
   }
 
@@ -107,7 +140,10 @@ export function ApplicationForm({
 
   return (
     <>
-      <div id="form-bar" className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+      <div
+        id="form-bar"
+        className="sticky top-0 z-30 border-b border-slate-200 bg-white"
+      >
         <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-3 text-sm">
           <Link
             href="/"
@@ -118,7 +154,7 @@ export function ApplicationForm({
             }}
             className="font-medium text-teal-800 hover:underline"
           >
-            All applications
+            {kind === "profile" ? "Home" : "All applications"}
           </Link>
           <SaveStatus state={state} onRetry={flush} />
         </div>
@@ -126,13 +162,13 @@ export function ApplicationForm({
           role="progressbar"
           aria-label="Page"
           aria-valuemin={1}
-          aria-valuemax={STEPS.length}
+          aria-valuemax={steps.length}
           aria-valuenow={index + 1}
           className="h-1 bg-slate-100"
         >
           <div
             className="h-full bg-teal-700"
-            style={{ width: `${((index + 1) / STEPS.length) * 100}%` }}
+            style={{ width: `${((index + 1) / steps.length) * 100}%` }}
           />
         </div>
       </div>
@@ -140,7 +176,7 @@ export function ApplicationForm({
       <main className="mx-auto w-full max-w-3xl px-6 pt-8 pb-16">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-slate-600">
           <p>
-            Page {index + 1} of {STEPS.length}
+            Page {index + 1} of {steps.length}
           </p>
           <label className="flex items-center gap-2">
             Go to
@@ -149,19 +185,31 @@ export function ApplicationForm({
               onChange={(event) => goTo(event.target.value)}
               className="rounded-md border border-slate-400 bg-white px-2 py-1.5 text-slate-900"
             >
-              {STEPS.map(({ id: stepId, title }, i) => (
+              {steps.map(({ id: stepId, title }, i) => (
                 <option key={stepId} value={stepId}>
                   {i + 1}. {title}
-                  {stepId !== REVIEW && (leftOn(stepId) ? ` (${leftOn(stepId)} left)` : " (done)")}
+                  {stepId !== REVIEW &&
+                    (leftOn(stepId) ? ` (${leftOn(stepId)} left)` : " (done)")}
                 </option>
               ))}
             </select>
           </label>
         </div>
 
-        <h1 ref={heading} tabIndex={-1} className="mt-5 text-3xl font-semibold outline-none">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="mt-5 text-3xl font-semibold outline-none"
+        >
           {step.title}
         </h1>
+        {kind === "profile" && index === 0 && (
+          <p className="mt-2 text-slate-600">
+            Your profile holds the details that stay the same for every trip. We
+            copy them into each visa application you start. Time Tours can see
+            your profile.
+          </p>
+        )}
         {section && (
           <p className="mt-2 text-slate-600">
             {left === 0
@@ -173,42 +221,68 @@ export function ApplicationForm({
         {section ? (
           <>
             <CommentList
-              named
-              comments={comments.filter((comment) => sectionOf(comment.target) === section.id)}
+              sections={sections}
+              comments={comments.filter(
+                (comment) => sectionOf(sections, comment.target) === section.id,
+              )}
             />
             <SectionFields
               section={section}
               answers={answers}
               errors={{ all: errors[section.id], show: reviewed }}
-              uploads={{ applicationId: id, files, onAdd: addFile, onRemove: removeFile }}
+              uploads={{
+                applicationId: id,
+                files,
+                onAdd: addFile,
+                onRemove: removeFile,
+              }}
               onChange={change}
             />
             <div className="mt-12 flex flex-wrap justify-between gap-4 border-t border-slate-200 pt-6">
               {index > 0 && (
-                <button type="button" className={SECONDARY} onClick={() => goTo(STEPS[index - 1].id)}>
+                <button
+                  type="button"
+                  className={SECONDARY}
+                  onClick={() => goTo(steps[index - 1].id)}
+                >
                   Back
                 </button>
               )}
-              <button type="button" className={`${PRIMARY} ml-auto`} onClick={() => goTo(STEPS[index + 1].id)}>
-                Next: {STEPS[index + 1].title}
+              <button
+                type="button"
+                className={`${PRIMARY} ml-auto`}
+                onClick={() => goTo(steps[index + 1].id)}
+              >
+                Next: {steps[index + 1].title}
               </button>
             </div>
           </>
         ) : (
           <Review
+            kind={kind}
             id={id}
+            sections={sections}
             answers={answers}
             files={files}
             returned={returned}
             comments={comments}
-            errors={errors} goTo={goTo} flush={flush} />
+            errors={errors}
+            goTo={goTo}
+            flush={flush}
+          />
         )}
       </main>
     </>
   );
 }
 
-function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
+function SaveStatus({
+  state,
+  onRetry,
+}: {
+  state: SaveState;
+  onRetry: () => void;
+}) {
   return (
     <div role="status" className="text-slate-600">
       {state.status === "saved" && "Saved automatically"}
@@ -216,7 +290,11 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
       {state.status === "failed" && (
         <p className="text-red-700">
           Your latest answers are not saved. {state.error}{" "}
-          <button type="button" onClick={onRetry} className="cursor-pointer font-medium underline">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="cursor-pointer font-medium underline"
+          >
             Try again
           </button>
         </p>
@@ -226,7 +304,9 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
 }
 
 function Review({
+  kind,
   id,
+  sections,
   answers,
   files,
   returned,
@@ -235,7 +315,9 @@ function Review({
   goTo,
   flush,
 }: {
+  kind: FormKind;
   id: string;
+  sections: Section[];
   answers: Answers;
   files: FileInfo[];
   returned: boolean;
@@ -244,14 +326,24 @@ function Review({
   goTo: (stepId: string, fieldPath?: string) => void;
   flush: () => Promise<boolean>;
 }) {
+  const router = useRouter();
+  const isProfile = kind === "profile";
   const [submitting, startSubmit] = useTransition();
   const [failure, setFailure] = useState<string>();
-  const incomplete = SECTIONS.filter((s) => Object.keys(errors[s.id]).length);
+  const incomplete = sections.filter((s) => Object.keys(errors[s.id]).length);
 
   function send() {
     startSubmit(async () => {
       if (!(await flush())) {
-        setFailure("Your latest answers couldn't be saved, so nothing was submitted. Try again.");
+        setFailure(
+          isProfile
+            ? "Your latest answers couldn't be saved. Try again."
+            : "Your latest answers couldn't be saved, so nothing was submitted. Try again.",
+        );
+        return;
+      }
+      if (isProfile) {
+        router.push("/");
         return;
       }
       const result = await submit(id);
@@ -261,38 +353,39 @@ function Review({
 
   return (
     <>
-      {returned && <Corrections comments={comments} answers={answers} goTo={goTo} />}
+      {returned && (
+        <Corrections
+          sections={sections}
+          comments={comments}
+          answers={answers}
+          goTo={goTo}
+        />
+      )}
       {incomplete.length > 0 ? (
-        <div className="mt-6 rounded-md bg-amber-50 p-6">
-          <h2 className="font-semibold text-amber-950">Finish these before you submit</h2>
-          {incomplete.map((section) => (
-            <div key={section.id} className="mt-4">
-              <h3 className="text-sm font-medium text-amber-950">{section.title}</h3>
-              <ul className="mt-1 space-y-1">
-                {Object.entries(errors[section.id]).map(([path, error]) => (
-                  <li key={path}>
-                    <button
-                      type="button"
-                      onClick={() => goTo(section.id, path)}
-                      className="cursor-pointer text-left text-sm text-teal-900 underline"
-                    >
-                      {labelFor(section.id, path)}
-                    </button>
-                    <span className="text-sm text-slate-700"> {error}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
+        <Unfinished
+          title={
+            isProfile
+              ? "Finish these to complete your profile"
+              : "Finish these before you submit"
+          }
+          sections={incomplete}
+          errors={errors}
+          goTo={goTo}
+        />
       ) : (
         <p className="mt-3 text-slate-700">
-          Check every answer against your passport and bookings. You can&apos;t
-          change them after you submit.
+          {isProfile
+            ? "Check every answer against your passport. You can change your profile at any time. Applications you have already started keep their own answers."
+            : "Check every answer against your passport and bookings. You can't change them after you submit."}
         </p>
       )}
 
-      <Summary answers={answers} files={files} onEdit={goTo} />
+      <Summary
+        sections={sections}
+        answers={answers}
+        files={files}
+        onEdit={goTo}
+      />
 
       <div className="mt-12">
         {failure && (
@@ -306,11 +399,13 @@ function Review({
           disabled={incomplete.length > 0 || submitting}
           onClick={send}
         >
-          Submit application
+          {isProfile ? "Save profile" : "Submit application"}
         </button>
         {incomplete.length > 0 && (
           <p className="mt-2 text-sm text-slate-600">
-            You can submit once the list at the top is empty.
+            {isProfile
+              ? "Your answers are saved. You can start a visa application once the list at the top is empty."
+              : "You can submit once the list at the top is empty."}
           </p>
         )}
       </div>
@@ -320,33 +415,65 @@ function Review({
 
 /** What the agency asked for, each with a way to its question. */
 function Corrections({
+  sections,
   comments,
   answers,
   goTo,
 }: {
+  sections: Section[];
   comments: Comment[];
   answers: Answers;
   goTo: (stepId: string, fieldPath?: string) => void;
 }) {
+  const extra = sections.find((section) => section.id === EXTRA);
+  const blank =
+    extra?.groups.flatMap((g) => g.fields).filter((f) => !answers[f.id]?.length) ?? [];
+  const required = blank.filter((field) => field.required).length;
   return (
     <section className="mt-6">
-      <h2 className="text-lg font-semibold">Time Tours asked for corrections</h2>
+      <h2 className="text-lg font-semibold">
+        Time Tours asked for corrections
+      </h2>
       <p className="mt-1 text-slate-700">
         Make the changes below, sign the declaration again, then submit.
       </p>
       <ul className="mt-3 space-y-2">
+        {blank.length > 0 && (
+          <li className="rounded-md border border-slate-300 px-4 py-3">
+            <p className="font-medium">{EXTRA_TITLE}</p>
+            <p>
+              {required
+                ? `Your trip needs some extra answers or documents. ${required} required ${required === 1 ? "one is" : "ones are"} still blank.`
+                : "Everything required is filled in. Only optional questions are still blank."}
+            </p>
+            <button
+              type="button"
+              onClick={() => goTo(EXTRA)}
+              className="mt-1 cursor-pointer text-sm font-medium text-teal-800 underline"
+            >
+              Go there
+            </button>
+          </li>
+        )}
         {comments.map((comment) => {
-          const section = sectionOf(comment.target);
+          const section = sectionOf(sections, comment.target);
           return (
-            <li key={comment.id} className="rounded-md border border-slate-300 px-4 py-3">
-              <p className="font-medium">{describeTarget(comment.target)}</p>
+            <li
+              key={comment.id}
+              className="rounded-md border border-slate-300 px-4 py-3"
+            >
+              <p className="font-medium">
+                {describeTarget(sections, comment.target)}
+              </p>
               <p className="break-words whitespace-pre-line">{comment.text}</p>
               <p className="mt-1 flex gap-4 text-sm text-slate-600">
                 {formatTime(comment.createdAt)}
                 {section && (
                   <button
                     type="button"
-                    onClick={() => goTo(section, fieldPath(comment.target, answers))}
+                    onClick={() =>
+                      goTo(section, fieldPath(comment.target, answers))
+                    }
                     className="cursor-pointer font-medium text-teal-800 underline"
                   >
                     Go there
@@ -361,15 +488,120 @@ function Corrections({
   );
 }
 
-/** "Children 1: Full name", or "Father: Given names". */
-function labelFor(sectionId: string, path: string) {
+const UNFINISHED_CELL = "border-t border-slate-200 px-4 py-2.5 align-top";
+
+/** What is still missing, as a table with a band for each section. */
+function Unfinished({
+  title,
+  sections,
+  errors,
+  goTo,
+}: {
+  title: string;
+  sections: Section[];
+  errors: Record<string, Record<string, string>>;
+  goTo: (stepId: string, fieldPath?: string) => void;
+}) {
+  const total = sections.reduce(
+    (sum, { id }) => sum + Object.keys(errors[id]).length,
+    0,
+  );
+  return (
+    <section className="mt-6">
+      <h2 className="flex flex-wrap items-baseline justify-between gap-x-4 text-lg font-semibold">
+        {title}
+        <span className="text-sm font-medium text-amber-800">{total} left</span>
+      </h2>
+      <div className="mt-3 overflow-hidden rounded-md border border-slate-300">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-100 text-slate-800">
+            <tr>
+              <th
+                scope="col"
+                className="hidden w-1/4 px-4 py-2.5 font-semibold sm:table-cell"
+              >
+                Part
+              </th>
+              <th scope="col" className="px-4 py-2.5 font-semibold">
+                Question
+              </th>
+              <th scope="col" className="w-2/5 px-4 py-2.5 font-semibold sm:w-1/4">
+                What to do
+              </th>
+            </tr>
+          </thead>
+          {sections.map((section) => {
+            const missing = Object.entries(errors[section.id]);
+            return (
+              <tbody key={section.id}>
+                <tr className="bg-amber-50 text-amber-950">
+                  <th
+                    scope="rowgroup"
+                    colSpan={3}
+                    className="border-t border-slate-300 px-4 py-2 font-semibold"
+                  >
+                    <span className="flex justify-between gap-4">
+                      {section.title}
+                      <span className="font-normal whitespace-nowrap">
+                        {missing.length} left
+                      </span>
+                    </span>
+                  </th>
+                </tr>
+                {missing.map(([path, error], index) => {
+                  const { part, question } = labelFor(section, path);
+                  // Named once for the questions that share it.
+                  const repeated =
+                    index > 0 &&
+                    labelFor(section, missing[index - 1][0]).part === part;
+                  return (
+                    <tr key={path} className="bg-white hover:bg-teal-50">
+                      <td
+                        className={`${UNFINISHED_CELL} hidden text-slate-600 sm:table-cell ${repeated ? "border-t-transparent" : ""}`}
+                      >
+                        <span className={repeated ? "sr-only" : ""}>
+                          {part}
+                        </span>
+                      </td>
+                      <td className={UNFINISHED_CELL}>
+                        <span className="block text-xs text-slate-600 sm:hidden">
+                          {part}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => goTo(section.id, path)}
+                          className="cursor-pointer text-left font-medium text-teal-900 underline"
+                        >
+                          {question}
+                        </button>
+                      </td>
+                      <td className={`${UNFINISHED_CELL} text-slate-700`}>
+                        {error}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** Where a question is: "Children 1" and "Full name", or "Father" and "First name". */
+function labelFor(section: Section, path: string) {
   const [fieldId, row, innerId] = path.split(".");
-  for (const group of SECTIONS.find((s) => s.id === sectionId)?.groups ?? []) {
+  for (const group of section.groups) {
     const field = group.fields.find((f) => f.id === fieldId);
     if (!field) continue;
-    if (!innerId) return `${group.title}: ${field.label}`;
+    if (!innerId) return { part: group.title, question: field.label };
     const inner = field.fields?.find((f) => f.id === innerId);
-    return `${field.label} ${Number(row) + 1}: ${inner?.label}`;
+    return {
+      part: `${field.label} ${Number(row) + 1}`,
+      question: inner?.label ?? field.label,
+    };
   }
-  return path;
+  return { part: "", question: path };
 }

@@ -30,7 +30,7 @@ const extensions = (types: FileType[]) => types.flatMap((type) => [...FILE_TYPES
 /** "PNG, JPG, JPEG or PDF" */
 function listTypes(types: FileType[]) {
   const names = extensions(types).map((extension) => extension.toUpperCase());
-  return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0];
 }
 
 export const fileAccept = (types: FileType[]) =>

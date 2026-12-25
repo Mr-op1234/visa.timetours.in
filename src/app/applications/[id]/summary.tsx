@@ -1,8 +1,8 @@
 import { formatText, rowFileKey, visibleGroups, visibleRowFields } from "@/lib/visa/answers";
+import { EXTRA } from "@/lib/visa/extra-forms";
 import { formatSize, type FileInfo } from "@/lib/visa/files";
 import { sectionTarget } from "@/lib/visa/review";
-import { SECTIONS } from "@/lib/visa/sections";
-import type { Answers, Field, Row } from "@/lib/visa/types";
+import type { Answers, Field, Row, Section } from "@/lib/visa/types";
 import { FileLink } from "./file-upload";
 
 /** Shows something under a section or an answer, such as comments. */
@@ -32,32 +32,37 @@ function fullRows(fields: Field[]): boolean[] {
 }
 
 /**
- * Given answers, read-only: every section, or just `only`. `onEdit` adds an Edit
+ * Given answers, read-only: every section, or just `only`. Extra forms also show
+ * what is still blank, so it's clear what was asked. `onEdit` adds an Edit
  * button per section. `noteFor` adds a note; targets are named as in
  * describeTarget().
  */
 export function Summary({
+  sections,
   answers,
   files,
   only,
   onEdit,
   noteFor,
 }: {
+  sections: Section[];
   answers: Answers;
   files: FileInfo[];
   only?: string;
   onEdit?: (sectionId: string) => void;
   noteFor?: NoteFor;
 }) {
-  return SECTIONS.filter((section) => !only || section.id === only).map((section) => {
+  return sections.filter((section) => !only || section.id === only).map((section) => {
     const groups = visibleGroups(section, answers)
       .map((group) => ({
         ...group,
-        fields: group.fields.filter((field) => answers[field.id]?.length),
+        fields: group.fields.filter(
+          (field) => section.id === EXTRA || answers[field.id]?.length,
+        ),
       }))
       .filter((group) => group.fields.length);
     return (
-      <section key={section.id} className={only ? "" : "mt-12"}>
+      <section key={section.id} id={section.id} className={only ? "" : "mt-12 scroll-mt-6"}>
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-2xl font-semibold text-slate-900">{section.title}</h2>
           {onEdit && (
@@ -140,6 +145,13 @@ function AnswerValue({
   noteFor?: NoteFor;
 }) {
   const value = answers[field.id];
+  if (!value?.length)
+    return (
+      <span className="font-normal text-slate-500">
+        {field.type === "files" ? "Not uploaded yet" : "Not answered yet"}
+        {!field.required && " (optional)"}
+      </span>
+    );
   if (field.type === "files") {
     return files
       .filter((file) => file.field === field.id)

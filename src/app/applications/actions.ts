@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   createApplication,
+  createProfile,
   deleteDraft,
   saveAnswers,
   submitApplication,
@@ -20,7 +21,15 @@ const SIGNED_OUT = "You've been signed out. Sign in again in another tab, then r
 export async function startApplication() {
   const traveller = await getCurrentTraveller();
   if (!traveller) redirect("/login");
-  redirect(`/applications/${createApplication(traveller.id, { contactEmail: traveller.email })}`);
+  const id = await createApplication(traveller);
+  redirect(id ? `/applications/${id}` : "/profile");
+}
+
+export async function startProfile() {
+  const traveller = await getCurrentTraveller();
+  if (!traveller) redirect("/login");
+  await createProfile(traveller);
+  redirect("/profile");
 }
 
 export async function removeDraft(id: string) {

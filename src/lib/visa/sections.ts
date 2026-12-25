@@ -6,7 +6,7 @@ import { text, type Answers, type Field, type Option, type Row, type Section } f
 // appears, saves and validates everywhere.
 
 /** What can be uploaded as supporting papers. */
-const PAPERS: FileType[] = [...SCANS, "xlsx", "csv", "docx"];
+export const PAPERS: FileType[] = [...SCANS, "xlsx", "csv", "docx"];
 
 const is =
   (id: string, ...values: string[]) =>

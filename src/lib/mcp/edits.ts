@@ -9,8 +9,7 @@ import {
 } from "../visa/answers";
 import { COUNTRIES, COUNTRY_ALIASES } from "../visa/countries";
 import { agencyMayEdit } from "../visa/review";
-import { SECTIONS } from "../visa/sections";
-import type { Answers, Field, Row, Value } from "../visa/types";
+import type { Answers, Field, Row, Section, Value } from "../visa/types";
 
 // Turns edits as a language model writes them ("nationality": "India") into
 // form answers. Unlike the form, nothing is dropped silently: every edit that
@@ -63,7 +62,7 @@ function toValue(field: Field, raw: Edit["value"]): Value {
   return value;
 }
 
-export function resolveEdits(answers: Answers, edits: Edit[]) {
+export function resolveEdits(sections: Section[], answers: Answers, edits: Edit[]) {
   const changes: Answers = {};
   const errors: string[] = [];
   const added = new Map<string, string>();
@@ -72,9 +71,9 @@ export function resolveEdits(answers: Answers, edits: Edit[]) {
   for (const edit of edits) {
     try {
       const [id, entry, innerId, ...rest] = edit.field.split(".");
-      const field = getField(id);
+      const field = getField(sections, id);
       if (!field || rest.length) throw new Error("There is no such question.");
-      if (!agencyMayEdit(id)) throw new Error("Only the traveller can answer this.");
+      if (!agencyMayEdit(sections, id)) throw new Error("Only the traveller can answer this.");
       if (field.type === "files") throw new Error("Documents can't be edited here.");
 
       if (field.type !== "list") {
@@ -120,9 +119,9 @@ export function resolveEdits(answers: Answers, edits: Edit[]) {
   if (errors.length) return { errors };
 
   // Check the result as a whole, since answers depend on one another.
-  const next = applyChanges(answers, changes);
+  const next = applyChanges(sections, answers, changes);
   const shown = new Set(
-    SECTIONS.flatMap((s) => visibleGroups(s, next).flatMap((g) => g.fields.map((f) => f.id))),
+    sections.flatMap((s) => visibleGroups(s, next).flatMap((g) => g.fields.map((f) => f.id))),
   );
   for (const { edit, field, entry, inner } of touched) {
     const rows = (field.type === "list" ? (next[field.id] ?? []) : []) as Row[];
@@ -142,7 +141,7 @@ export function resolveEdits(answers: Answers, edits: Edit[]) {
   }
   // A new entry must be complete.
   for (const [name, key] of added) {
-    const field = getField(name.split(".")[0]) as Field;
+    const field = getField(sections, name.split(".")[0]) as Field;
     const index = ((next[field.id] ?? []) as Row[]).findIndex((row) => row._id === key);
     for (const [path, problem] of Object.entries(fieldErrors(field, next))) {
       const [, at, innerId] = path.split(".");

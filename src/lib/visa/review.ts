@@ -1,6 +1,7 @@
-import { displayAnswer, formatText, rowId, visibleGroups, visibleRowFields } from "./answers";
+import { displayAnswer, formatText, getField, rowId, visibleGroups, visibleRowFields } from "./answers";
+import { EXTRA } from "./extra-forms";
 import { SECTIONS } from "./sections";
-import type { Answers, Field, Row, Value } from "./types";
+import type { Answers, Field, Row, Section, Value } from "./types";
 
 // What the agency does with a submitted application: comments and changes.
 
@@ -17,17 +18,14 @@ export type Change = {
 
 export const MAX_COMMENT = 2000;
 
-const FIELDS = new Map(
-  SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.fields)).map((f) => [f.id, f]),
-);
-
 /** Answers only the traveller may give: their confirmation and signature. */
 const TRAVELLER_ONLY = new Set(
   SECTIONS.flatMap((s) => s.groups.filter((g) => g.travellerOnly).flatMap((g) => g.fields)).map(
     (f) => f.id,
   ),
 );
-export const agencyMayEdit = (id: string) => FIELDS.has(id) && !TRAVELLER_ONLY.has(id);
+export const agencyMayEdit = (sections: Section[], id: string) =>
+  getField(sections, id) !== undefined && !TRAVELLER_ONLY.has(id);
 
 /** Removes the traveller's confirmation and signature, so they sign again. */
 export const withoutSignature = (answers: Answers): Answers =>
@@ -42,21 +40,21 @@ export const sectionTarget = (id: string) => `section:${id}`;
  * The name of what a comment is about: everything (WHOLE), a section ("section:trip"), a question
  * ("surname"), or a question about one list entry ("companions.ab12.mobile").
  */
-export function describeTarget(target: string): string | undefined {
+export function describeTarget(sections: Section[], target: string): string | undefined {
   if (target === WHOLE) return "Whole application";
   if (target.startsWith("section:")) {
-    return SECTIONS.find((s) => sectionTarget(s.id) === target)?.title;
+    return sections.find((s) => sectionTarget(s.id) === target)?.title;
   }
   const [id, , innerId, ...rest] = target.split(".");
-  const field = FIELDS.get(id);
+  const field = getField(sections, id);
   if (target === id || !field) return field?.label;
   const inner = field.fields?.find((f) => f.id === innerId);
   return inner && !rest.length ? `${field.label}: ${inner.label}` : undefined;
 }
 
 /** The section a comment belongs to. */
-export const sectionOf = (target: string) =>
-  SECTIONS.find(
+export const sectionOf = (sections: Section[], target: string) =>
+  sections.find(
     (section) =>
       sectionTarget(section.id) === target ||
       section.groups.some((group) => group.fields.some((f) => f.id === target.split(".")[0])),
@@ -72,12 +70,14 @@ export function fieldPath(target: string, answers: Answers): string | undefined 
 }
 
 /** Whether the summary shows this question, so a comment on it has a place. */
-export function isShown(target: string, answers: Answers): boolean {
+export function isShown(sections: Section[], target: string, answers: Answers): boolean {
   const [id, entry, innerId] = target.split(".");
   if (target === WHOLE || target.startsWith("section:")) return true;
-  const field = SECTIONS.flatMap((s) => visibleGroups(s, answers).flatMap((g) => g.fields)).find(
+  const field = sections.flatMap((s) => visibleGroups(s, answers).flatMap((g) => g.fields)).find(
     (f) => f.id === id,
   );
+  // Extra questions are shown even while blank.
+  if (field && sectionOf(sections, id) === EXTRA) return true;
   if (!field || !answers[id]?.length) return false;
   if (!entry) return true;
   const row = ((answers[id] ?? []) as Row[]).find((r, i) => rowId(r, i) === entry);
@@ -100,7 +100,12 @@ function display(field: Field, value: Value | undefined): string {
 }
 
 /** Readable differences between two versions of the answers. */
-export function describeChanges(before: Answers, after: Answers, ids: string[]) {
+export function describeChanges(
+  sections: Section[],
+  before: Answers,
+  after: Answers,
+  ids: string[],
+) {
   const changes: { label: string; before: string; after: string }[] = [];
   const compare = (label: string, field: Field, a?: Value, b?: Value) => {
     const [from, to] = [display(field, a), display(field, b)];
@@ -108,7 +113,7 @@ export function describeChanges(before: Answers, after: Answers, ids: string[]) 
   };
 
   for (const id of ids) {
-    const field = FIELDS.get(id);
+    const field = getField(sections, id);
     if (!field || field.type === "files") continue;
     if (field.type !== "list") {
       compare(field.label, field, before[id], after[id]);

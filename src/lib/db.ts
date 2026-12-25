@@ -87,6 +87,15 @@ function open() {
   addColumn(db, "applications", "before_return", "TEXT");
   addColumn(db, "applications", "return_count", "INTEGER NOT NULL DEFAULT 0");
   addColumn(db, "applications", "confirmed_at", "INTEGER");
+  // Questions only this application has, as JSON. See visa/extra-forms.ts.
+  addColumn(db, "applications", "extra_forms", "TEXT NOT NULL DEFAULT '[]'");
+  // A traveller's profile is a form like an application, only never submitted, so
+  // it is kept here too. Everything that lists applications leaves it out.
+  addColumn(db, "applications", "kind", "TEXT NOT NULL DEFAULT 'application'");
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS one_profile_each
+     ON applications (traveller_id) WHERE kind = 'profile'`,
+  );
   addColumn(db, "changes", "by", "TEXT NOT NULL DEFAULT 'agency'");
   return db;
 }

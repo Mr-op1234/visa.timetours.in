@@ -1,3 +1,4 @@
+import { sectionsOf } from "@/lib/extra-forms";
 import { addFile } from "@/lib/files";
 import { getVisitor } from "@/lib/visitor";
 import { allowedFileTypes } from "@/lib/visa/answers";
@@ -22,8 +23,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/appl
   const visitor = await getVisitor();
   if (!visitor) return fail(401, "You've been signed out. Sign in and try again.");
 
+  const { id } = await params;
   const field = new URL(request.url).searchParams.get("field") ?? "";
-  const types = allowedFileTypes(field);
+  const types = allowedFileTypes(sectionsOf(id), field);
   let name = "";
   try {
     name = decodeURIComponent(request.headers.get("x-file-name") ?? "");
@@ -38,6 +40,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/appl
   if (!data) return fail(413, FILE_ERRORS.size);
   if (!data.length) return fail(400, FILE_ERRORS.empty);
 
-  const result = await addFile(visitor, (await params).id, field, name, data, types);
+  const result = await addFile(visitor, id, field, name, data, types);
   return "error" in result ? fail(400, result.error) : Response.json(result);
 }

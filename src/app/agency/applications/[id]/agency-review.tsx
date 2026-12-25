@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { SectionFields } from "@/app/applications/[id]/section-fields";
 import { Summary } from "@/app/applications/[id]/summary";
 import { CommentList } from "@/app/comment-list";
 import type { Application } from "@/lib/applications";
 import { sectionErrors } from "@/lib/visa/answers";
+import { EXTRA, sectionsWith } from "@/lib/visa/extra-forms";
 import {
   formatTime,
   isShown,
@@ -17,9 +18,9 @@ import {
   type Change,
   type Comment,
 } from "@/lib/visa/review";
-import { SECTIONS } from "@/lib/visa/sections";
 import type { Answers } from "@/lib/visa/types";
-import { confirmApplication, saveChanges } from "../../actions";
+import { confirmApplication, removeForm, saveChanges } from "../../actions";
+import { AddForm } from "./add-form";
 import { Comments } from "./comments";
 import { SendBack } from "./send-back";
 
@@ -54,12 +55,14 @@ export function AgencyReview({
   comments: Comment[];
   changes: Change[];
 }) {
-  const { id, files, submittedAt, updatedAt, returnedAt, confirmedAt } = application;
+  const { id, travellerId, files, extraForms, submittedAt, updatedAt, returnedAt, confirmedAt } = application;
   const router = useRouter();
+  const sections = useMemo(() => sectionsWith(extraForms), [extraForms]);
   const [mode, setMode] = useState<Mode>("read");
   const [edits, setEdits] = useState<Answers>({});
   const [error, setError] = useState<string>();
-  const [sendingBack, setSendingBack] = useState(false);
+  // Only one of the two panels under the heading is open at a time.
+  const [panel, setPanel] = useState<"send-back" | "add-form">();
   const [saving, startSave] = useTransition();
 
   const answers: Answers = { ...application.answers, ...edits };
@@ -75,7 +78,7 @@ export function AgencyReview({
 
   // The open section lives in the URL, so Back, reload and links work.
   const pages = [
-    ...SECTIONS.map(({ id: pageId, title }) => ({ id: pageId, title })),
+    ...sections.map(({ id: pageId, title }) => ({ id: pageId, title })),
     ...(changes.length ? [{ id: CHANGES, title: "Changes after submitting" }] : []),
   ];
   const requested = useSearchParams().get("section");
@@ -84,8 +87,8 @@ export function AgencyReview({
     pages.findIndex((page) => page.id === requested),
   );
   const page = pages[index];
-  const section = SECTIONS.find((s) => s.id === page.id);
-  const sectionComments = comments.filter((comment) => sectionOf(comment.target) === page.id);
+  const section = sections.find((s) => s.id === page.id);
+  const sectionComments = comments.filter((comment) => sectionOf(sections, comment.target) === page.id);
 
   function open(pageId: string) {
     window.history.pushState(null, "", `?section=${pageId}`);
@@ -96,9 +99,9 @@ export function AgencyReview({
   function contents(pageId: string) {
     if (pageId === CHANGES) return count(changes.length, "change");
     return [
-      count(files.filter((file) => sectionOf(file.field) === pageId).length, "document"),
-      count(comments.filter((comment) => sectionOf(comment.target) === pageId).length, "comment"),
-      Object.keys(edits).some((fieldId) => sectionOf(fieldId) === pageId) && "unsaved edits",
+      count(files.filter((file) => sectionOf(sections, file.field) === pageId).length, "document"),
+      count(comments.filter((comment) => sectionOf(sections, comment.target) === pageId).length, "comment"),
+      Object.keys(edits).some((fieldId) => sectionOf(sections, fieldId) === pageId) && "unsaved edits",
     ]
       .filter(Boolean)
       .join(", ");
@@ -114,7 +117,7 @@ export function AgencyReview({
   function changeMode(next: Mode) {
     if (!mayDiscard()) return;
     discard();
-    setSendingBack(false);
+    setPanel(undefined);
     setMode(next);
   }
 
@@ -140,10 +143,22 @@ export function AgencyReview({
       const result = await confirmApplication(id, confirmed).catch(() => null);
       setError(result?.ok ? undefined : (result?.error ?? "Couldn't reach the server. Try again."));
       startSave(() => {
-        setSendingBack(false);
+        setPanel(undefined);
         setMode("read");
         router.refresh();
       });
+    });
+  }
+
+  function remove(formId: string, title: string) {
+    if (
+      !window.confirm(`Remove "${title}" with its answers, documents and comments? This can't be undone.`)
+    )
+      return;
+    startSave(async () => {
+      const result = await removeForm(id, formId).catch(() => null);
+      setError(result?.ok ? undefined : (result?.error ?? "Couldn't reach the server. Try again."));
+      startSave(() => router.refresh());
     });
   }
 
@@ -162,7 +177,7 @@ export function AgencyReview({
     some.length > 0 && (
       <div className="mt-4">
         <h3 className="text-sm font-medium text-slate-900">{title}</h3>
-        <CommentList comments={some} named />
+        <CommentList comments={some} sections={sections} />
       </div>
     );
 
@@ -210,12 +225,24 @@ export function AgencyReview({
                     </button>
                   </>
                 ) : (
-                  mode !== "edit" && (
+                  // Hidden while a form is being built, so none of them can discard it.
+                  mode !== "edit" &&
+                  panel !== "add-form" && (
                     <>
                       <button
                         type="button"
                         onClick={() => {
-                          setSendingBack(true);
+                          setPanel("add-form");
+                          window.scrollTo({ top: 0 });
+                        }}
+                        className="cursor-pointer rounded-md border border-slate-400 px-4 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                      >
+                        Add form
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPanel("send-back");
                           window.scrollTo({ top: 0 });
                         }}
                         className="cursor-pointer rounded-md border border-slate-400 px-4 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
@@ -237,7 +264,7 @@ export function AgencyReview({
                   Mode
                   <select
                     value={mode}
-                    disabled={saving}
+                    disabled={saving || panel === "add-form"}
                     onChange={(event) => changeMode(event.target.value as Mode)}
                     className="rounded-md border border-slate-400 bg-white px-2 py-1.5 text-slate-900"
                   >
@@ -276,6 +303,16 @@ export function AgencyReview({
             {[trip, dates].filter(Boolean).join(", ")}
             <br />
             Submitted {formatTime(submittedAt ?? updatedAt)}
+            {" · "}
+            <Link
+              href={`/agency/clients/${travellerId}`}
+              onNavigate={(event) => {
+                if (!mayDiscard()) event.preventDefault();
+              }}
+              className="font-medium text-teal-800 hover:underline"
+            >
+              Client profile
+            </Link>
             {confirmedAt && (
               <>
                 <br />
@@ -289,11 +326,23 @@ export function AgencyReview({
               </>
             )}
           </p>
-          {sendingBack && (
+          {panel === "send-back" && (
             <SendBack
               applicationId={id}
               hasComments={comments.length > 0}
-              onClose={() => setSendingBack(false)}
+              onClose={() => setPanel(undefined)}
+            />
+          )}
+          {panel === "add-form" && (
+            <AddForm
+              applicationId={id}
+              onClose={() => setPanel(undefined)}
+              onAdded={() => {
+                setPanel(undefined);
+                // Keep this order: a URL change drops a refresh still in flight.
+                open(EXTRA);
+                router.refresh();
+              }}
             />
           )}
           {mode === "edit"
@@ -387,6 +436,25 @@ export function AgencyReview({
                 }
                 skip={(group) => group.travellerOnly === true}
               />
+              {section.id === EXTRA && (
+                <div className="mt-9 border-t border-slate-200 pt-5">
+                  <h3 className="font-semibold">Remove a form</h3>
+                  <ul className="mt-2 space-y-1.5">
+                    {extraForms.map((form) => (
+                      <li key={form.id}>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => remove(form.id, form.title)}
+                          className="cursor-pointer text-left text-sm font-medium text-red-700 hover:underline disabled:cursor-wait"
+                        >
+                          Remove {form.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {section.groups.some((group) => group.travellerOnly) && (
                 <p className="mt-6 text-sm text-slate-600">
                   The traveller&apos;s confirmation and signature can&apos;t be edited.
@@ -395,10 +463,10 @@ export function AgencyReview({
             </>
           ) : (
             <>
-              <Summary answers={answers} files={files} only={page.id} noteFor={commentsOn} />
+              <Summary sections={sections} answers={answers} files={files} only={page.id} noteFor={commentsOn} />
               {listed(
                 "Comments on questions that are now blank or hidden",
-                sectionComments.filter((comment) => !isShown(comment.target, answers)),
+                sectionComments.filter((comment) => !isShown(sections, comment.target, answers)),
               )}
             </>
           )}
