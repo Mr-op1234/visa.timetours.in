@@ -19,7 +19,9 @@ const nextConfig: NextConfig = {
     ],
   }),
   // Server function logs include their arguments, which here are passport details.
-  logging: { serverFunctions: false },
+  // The MCP address contains its secret key.
+  logging: { serverFunctions: false, incomingRequests: { ignore: [/\/api\/mcp\//] } },
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

@@ -7,7 +7,8 @@ import type { Answers, Field, Row, Value } from "./types";
 export type Comment = { id: string; target: string; text: string; createdAt: number };
 export type Change = {
   id: number;
-  by: "agency" | "traveller";
+  /** "assistant" is the agency working through an AI assistant. */
+  by: "agency" | "assistant" | "traveller";
   label: string;
   before: string;
   after: string;

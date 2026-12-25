@@ -33,6 +33,12 @@ const MODES: [Mode, string][] = [
 
 const CHANGES = "changes";
 
+const CHANGED_BY: Record<Change["by"], string> = {
+  agency: "Agency",
+  assistant: "Agency, with AI assistant",
+  traveller: "Traveller",
+};
+
 const STEP =
   "cursor-pointer rounded-md border border-slate-400 px-4 py-2 text-slate-800 hover:bg-slate-50";
 
@@ -354,7 +360,7 @@ export function AgencyReview({
                       <ins className="no-underline">{change.after || "Blank"}</ins>
                     </p>
                     <p className="text-xs text-slate-500">
-                      {change.by === "agency" ? "Agency" : "Traveller"},{" "}
+                      {CHANGED_BY[change.by]},{" "}
                       {formatTime(change.createdAt)}
                     </p>
                   </li>

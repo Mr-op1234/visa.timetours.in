@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { toApplication, type Application, type ApplicationRow } from "./applications";
 import { recordChange } from "./changes";
 import { getDb } from "./db";
-import { applyChanges, withoutFiles } from "./visa/answers";
+import { applyChanges, completedSections, withoutFiles } from "./visa/answers";
 import {
   agencyMayEdit,
   describeChanges,
@@ -26,6 +26,21 @@ export function listForAgency(): Application[] {
     )
     .all() as ApplicationRow[];
   return rows.map(toApplication);
+}
+
+/** Forms started but never submitted. Their answers stay private. */
+export function listDrafts() {
+  const rows = getDb()
+    .prepare(
+      `SELECT a.*, t.email FROM applications a JOIN travellers t ON t.id = a.traveller_id
+       WHERE a.submitted_at IS NULL ORDER BY a.updated_at DESC`,
+    )
+    .all() as (ApplicationRow & { email: string })[];
+  return rows.map((row) => ({
+    email: row.email,
+    done: completedSections(toApplication(row).answers),
+    updatedAt: row.updated_at,
+  }));
 }
 
 /** For reading: submitted, or sent back. */
@@ -77,7 +92,11 @@ export function deleteComment(applicationId: string, id: string) {
 }
 
 /** Saves the agency's edits and keeps a record of what each answer was before. */
-export function saveEdits(applicationId: string, edits: unknown): boolean {
+export function saveEdits(
+  applicationId: string,
+  edits: unknown,
+  by: "agency" | "assistant" = "agency",
+): boolean {
   if (typeof edits !== "object" || edits === null) return false;
   const allowed = Object.fromEntries(Object.entries(edits).filter(([id]) => agencyMayEdit(id)));
   const db = getDb();
@@ -88,7 +107,7 @@ export function saveEdits(applicationId: string, edits: unknown): boolean {
       const next = applyChanges(current.answers, allowed);
       const changes = describeChanges(current.answers, next, Object.keys(allowed));
       for (const { label, before, after } of changes)
-        recordChange("agency", applicationId, label, before, after);
+        recordChange(by, applicationId, label, before, after);
       db.prepare("UPDATE applications SET answers = ?, updated_at = ? WHERE id = ?").run(
         JSON.stringify(withoutFiles(next)),
         Date.now(),

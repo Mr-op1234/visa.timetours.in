@@ -1,9 +1,10 @@
 import "server-only";
 import { getDb } from "./db";
+import type { Change } from "./visa/review";
 
 /** Remembers what was changed on an application after it was first submitted. */
 export function recordChange(
-  by: "agency" | "traveller",
+  by: Change["by"],
   applicationId: string,
   label: string,
   before: string,

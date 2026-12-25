@@ -12,7 +12,7 @@ import {
   type FileInfo,
   type FileType,
 } from "./visa/files";
-import { describeTarget } from "./visa/review";
+import { describeTarget, type Change } from "./visa/review";
 
 // Uploaded files sit in data/uploads under random names, outside anything the
 // web server publishes. They are only reachable through these functions, which
@@ -78,8 +78,8 @@ function recordFileChange(
   applicationId: string,
   file: FileInfo,
   what: "Added" | "Removed",
+  by: Change["by"] = visitor === "agency" ? "agency" : "traveller",
 ) {
-  const by = visitor === "agency" ? "agency" : "traveller";
   const recorded = getDb()
     .prepare("SELECT 1 FROM applications WHERE id = ? AND submitted_at IS NOT NULL")
     .get(applicationId);
@@ -163,14 +163,18 @@ export async function readFileFor(visitor: Visitor, id: string) {
 }
 
 /** Returns false if there is no such file, or this visitor may not delete it. */
-export async function deleteFileFor(visitor: Visitor, id: string): Promise<boolean> {
+export async function deleteFileFor(
+  visitor: Visitor,
+  id: string,
+  by?: Change["by"],
+): Promise<boolean> {
   const db = getDb();
   const deleted = db
     .transaction(() => {
       const file = findFile(id, mayChange(visitor));
       if (!file) return false;
       db.prepare("DELETE FROM files WHERE id = ?").run(id);
-      recordFileChange(visitor, file.applicationId, file, "Removed");
+      recordFileChange(visitor, file.applicationId, file, "Removed", by);
       return true;
     })
     .immediate();

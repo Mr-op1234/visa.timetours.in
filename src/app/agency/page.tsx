@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCurrentAgency } from "@/lib/agency";
 import { listForAgency } from "@/lib/agency-applications";
+import { mcpAddresses } from "@/lib/mcp/address";
 import { formatTime, overview, STATUS_LABELS, statusOf, type Status } from "@/lib/visa/review";
 import { ApplicationRow } from "../application-row";
 import { Header } from "../header";
 import { BADGE, BADGE_COLOURS, CELL, FRAME, HEAD, PINNED, TABLE } from "../table-styles";
 import { AutoRefresh } from "./auto-refresh";
+import { McpAddress } from "./mcp-address";
 
 export const metadata: Metadata = { title: "Applications | Time Tours Visa" };
 
@@ -31,6 +33,7 @@ async function Queue() {
   const agency = await getCurrentAgency();
   if (!agency) redirect("/login");
   const applications = listForAgency();
+  const addresses = await mcpAddresses();
 
   return (
     <>
@@ -38,6 +41,7 @@ async function Queue() {
       <Header email={agency.email} home="/agency" />
       <main className="w-full px-6 py-8 lg:px-10">
         <h1 className="text-2xl font-semibold">Applications</h1>
+        {addresses.length > 0 && <McpAddress addresses={addresses} />}
 
         {applications.length === 0 ? (
           <p className="mt-3 text-slate-600">

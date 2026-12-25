@@ -48,6 +48,8 @@ export function allowedFileTypes(key: string) {
 export const withoutFiles = (answers: Answers): Answers =>
   Object.fromEntries(Object.entries(answers).filter(([id]) => !isFileField(id)));
 
+export const getField = (id: string) => FIELDS.get(id);
+
 export const maxLength = (field: Field) =>
   field.max ?? (field.type === "textarea" ? 2000 : 150);
 
