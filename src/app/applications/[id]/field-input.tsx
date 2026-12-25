@@ -344,9 +344,18 @@ function ListInput({
           type="button"
           id={inputId(field.id)}
           onClick={() => onChange([...rows, { _id: newRowId() }])}
-          className="mt-3 cursor-pointer rounded-md border border-teal-800 px-4 py-2 text-sm font-medium text-teal-900 hover:bg-teal-50"
+          className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-md border border-teal-800 px-4 py-2 text-sm font-medium text-teal-900 hover:bg-teal-50"
         >
-          {rows.length ? `Add another ${field.itemName}` : `Add a ${field.itemName}`}
+          <svg
+            aria-hidden
+            viewBox="0 0 16 16"
+            className="size-4 shrink-0 fill-none stroke-current stroke-2"
+          >
+            <path d="M8 2.5v11M2.5 8h11" />
+          </svg>
+          {rows.length
+            ? `Add another ${field.itemName}`
+            : `Add ${/^[aeiou]/.test(field.itemName ?? "") ? "an" : "a"} ${field.itemName}`}
         </button>
       )}
       <Messages path={field.id} error={error} />

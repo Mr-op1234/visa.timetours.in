@@ -101,6 +101,16 @@ const inDestination = (prefix: string, who: string): Field[] => {
   ];
 };
 
+/** Asked for each brother, sister or other family member. */
+const RELATIVE: Field[] = [
+  { id: "name", label: "Full name", type: "text", required: true },
+  { id: "dateOfBirth", label: "Date of birth", type: "date", date: "past" },
+  { id: "nationality", label: "Nationality", type: "country" },
+  { id: "livesIn", label: "Country they live in", type: "country" },
+  { id: "occupation", label: "Occupation", type: "text" },
+  { id: "phone", label: "Phone", type: "tel" },
+];
+
 const HAS_SPOUSE = ["married", "separated", "partnership"];
 const HAD_SPOUSE = ["divorced", "widowed"];
 const EMPLOYED = ["employed", "self-employed", "government"];
@@ -916,6 +926,8 @@ export const PROFILE_SECTIONS: Section[] = [
       {
         title: "Spouse or partner",
         when: is("maritalStatus", ...HAS_SPOUSE),
+        whenHidden:
+          "To fill this in, set your marital status to Married, Separated or Civil partnership on the Personal details page.",
         fields: [
           { id: "spouseGivenNames", label: "First name", type: "text", format: "name", required: true },
           { id: "spouseSurname", label: "Last name", type: "text", format: "name" },
@@ -944,6 +956,13 @@ export const PROFILE_SECTIONS: Section[] = [
           { id: "marriageEnded", label: "Date the marriage ended", type: "date", date: "past" },
           { id: "marriageEndedHow", label: "How and where it ended", type: "text" },
           upload("marriageEndedFiles", "Divorce papers or death certificate"),
+        ],
+      },
+      {
+        title: "Brothers and sisters",
+        fields: [
+          { id: "brothers", label: "Brothers", type: "list", itemName: "brother", fields: RELATIVE },
+          { id: "sisters", label: "Sisters", type: "list", itemName: "sister", fields: RELATIVE },
         ],
       },
       {
@@ -986,6 +1005,22 @@ export const PROFILE_SECTIONS: Section[] = [
           { id: "euFamilyRelation", label: "Your relationship to them", type: "text", required: true, when: yes("euFamily") },
           upload("childrenFiles", "Children's birth certificates or passports", { when: yes("hasChildren") }),
           upload("euFamilyFiles", "Proof of your relationship and their ID", { when: yes("euFamily") }),
+        ],
+      },
+      {
+        title: "Other family members",
+        hint: "Anyone else in your family, such as grandparents, uncles, aunts, cousins or in-laws.",
+        fields: [
+          {
+            id: "otherFamily",
+            label: "Family members",
+            type: "list",
+            itemName: "family member",
+            fields: [
+              { id: "relation", label: "Relationship to you", type: "text", required: true, hint: "For example grandmother, uncle or cousin." },
+              ...RELATIVE,
+            ],
+          },
         ],
       },
     ],
@@ -1177,7 +1212,7 @@ export const PROFILE_SECTIONS: Section[] = [
         fields: [
           {
             id: "trips",
-            label: "Countries visited in the last 10 years",
+            label: "Countries visited in the last 5 years",
             type: "list",
             itemName: "trip",
             fields: [

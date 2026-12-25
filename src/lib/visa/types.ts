@@ -56,6 +56,8 @@ export type Group = {
   title: string;
   hint?: string;
   when?: (answers: Answers) => boolean;
+  /** Shown on the form in place of the questions while `when` is false. */
+  whenHidden?: string;
   /** Field ids that describe one place. Filling one helps fill in the others. */
   place?: { city: string; state: string; country: string };
   /** Only the traveller can answer these; the agency can't change them. */
