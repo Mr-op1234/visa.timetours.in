@@ -8,13 +8,21 @@ export function mcpKey(): string | null {
   return key.length >= 32 ? key : null;
 }
 
+const LOCAL = /^([\w-]+\.)?localhost(:\d+)?$|^127\.0\.0\.1(:\d+)?$/;
+
 /** Where AI apps connect, split so that the secret can be hidden on screen. */
 export async function mcpAddresses(): Promise<{ label: string; url: string; key: string }[]> {
   const key = mcpKey();
   if (!key) return [];
   const list = await headers();
-  const host = list.get("host") ?? "";
-  const isLocal = /^([\w-]+\.)?localhost(:\d+)?$|^127\.0\.0\.1(:\d+)?$/.test(host);
+  // Behind a proxy, "host" is the internal name; the public one is forwarded.
+  const candidates = [
+    list.get("x-forwarded-host")?.split(",")[0].trim(),
+    list.get("host"),
+    process.env.RAILWAY_PUBLIC_DOMAIN,
+  ].filter((name): name is string => Boolean(name));
+  const host = candidates.find((name) => !LOCAL.test(name)) ?? candidates[0] ?? "";
+  const isLocal = LOCAL.test(host);
   const address = (origin: string) => `${origin}/api/mcp/`;
 
   if (!isLocal) return [{ label: "MCP address", url: address(`https://${host}`), key }];
