@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { CommentList } from "@/app/comment-list";
 import { sectionErrors } from "@/lib/visa/answers";
 import { EXTRA, EXTRA_TITLE, type ExtraForm } from "@/lib/visa/extra-forms";
@@ -29,6 +36,8 @@ const PRIMARY =
   "cursor-pointer rounded-md bg-teal-800 px-6 py-2.5 font-medium text-white hover:bg-teal-900 disabled:cursor-not-allowed disabled:opacity-60";
 const SECONDARY =
   "cursor-pointer rounded-md border border-slate-400 px-6 py-2.5 font-medium text-slate-800 hover:bg-slate-50";
+
+const neverChanges = () => () => {};
 
 /** Fills in an application, or the traveller's profile, page by page. */
 export function ApplicationForm({
@@ -59,6 +68,13 @@ export function ApplicationForm({
   const [files, setFiles] = useState(savedFiles);
   const [showMissing, setShowMissing] = useState(false);
   const { state, queue, flush } = useAutosave(id);
+  // On a slow connection the page shows before its scripts have loaded. Until
+  // then it stays locked, because anything typed would be lost.
+  const ready = useSyncExternalStore(
+    neverChanges,
+    () => true,
+    () => false,
+  );
   const sections = useMemo(
     () => sectionsFor({ kind, extraForms }),
     [kind, extraForms],
@@ -170,7 +186,7 @@ export function ApplicationForm({
           >
             {isProfile ? "Home" : "All applications"}
           </Link>
-          <SaveStatus state={state} onRetry={flush} />
+          <SaveStatus ready={ready} state={state} onRetry={flush} />
         </div>
         <div
           role="progressbar"
@@ -188,132 +204,140 @@ export function ApplicationForm({
       </div>
 
       <main className="mx-auto w-full max-w-3xl px-6 pt-8 pb-16">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-slate-600">
-          <p>
-            {detail
-              ? "From your profile"
-              : `Page ${index + 1} of ${steps.length}`}
-          </p>
-          <label className="flex items-center gap-2">
-            Go to
-            <select
-              value={step.id}
-              onChange={(event) => goTo(event.target.value)}
-              className="rounded-md border border-slate-400 bg-white px-2 py-1.5 text-slate-900"
-            >
-              {steps.map(({ id: stepId, title }, i) => (
-                <option key={stepId} value={stepId}>
-                  {i + 1}. {title}
-                  {stepId !== REVIEW && progress(stepId)}
-                </option>
-              ))}
-              {copied.length > 0 && (
-                <optgroup label="From your profile">
-                  {copied.map(({ id: stepId, title }) => (
-                    <option key={stepId} value={stepId}>
-                      {title}
-                      {progress(stepId)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-        </div>
+        <fieldset disabled={!ready} className="contents">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-slate-600">
+            <p>
+              {detail
+                ? "From your profile"
+                : `Page ${index + 1} of ${steps.length}`}
+            </p>
+            <label className="flex items-center gap-2">
+              Go to
+              <select
+                value={step.id}
+                onChange={(event) => goTo(event.target.value)}
+                className="rounded-md border border-slate-400 bg-white px-2 py-1.5 text-slate-900"
+              >
+                {steps.map(({ id: stepId, title }, i) => (
+                  <option key={stepId} value={stepId}>
+                    {i + 1}. {title}
+                    {stepId !== REVIEW && progress(stepId)}
+                  </option>
+                ))}
+                {copied.length > 0 && (
+                  <optgroup label="From your profile">
+                    {copied.map(({ id: stepId, title }) => (
+                      <option key={stepId} value={stepId}>
+                        {title}
+                        {progress(stepId)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          </div>
 
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="mt-5 text-3xl font-semibold outline-none"
-        >
-          {step.title}
-        </h1>
-        {(index === 0 || detail) && (
-          <p className="mt-2 text-slate-600">
-            {detail
-              ? "Copied from your profile. Changes you make here are for this application only."
-              : isProfile
-                ? "Your profile holds everything that stays the same for every trip. We copy it into each visa application you start. Time Tours can see your profile."
-                : "These pages are only about this trip. Your personal details come from your profile, and you can check them on the last page."}
-          </p>
-        )}
-        {section && (
-          <p className="mt-2 text-slate-600">
-            {left === 0
-              ? "Everything needed on this page is filled in."
-              : `${left} required ${left === 1 ? "answer" : "answers"} left on this page.`}
-          </p>
-        )}
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="mt-5 text-3xl font-semibold outline-none"
+          >
+            {step.title}
+          </h1>
+          {(index === 0 || detail) && (
+            <p className="mt-2 text-slate-600">
+              {detail
+                ? "Copied from your profile. Changes you make here are for this application only."
+                : isProfile
+                  ? "Your profile holds everything that stays the same for every trip. We copy it into each visa application you start. Time Tours can see your profile."
+                  : "These pages are only about this trip. Your personal details come from your profile, and you can check them on the last page."}
+            </p>
+          )}
+          {section && (
+            <p className="mt-2 text-slate-600">
+              {left === 0
+                ? "Everything needed on this page is filled in."
+                : `${left} required ${left === 1 ? "answer" : "answers"} left on this page.`}
+            </p>
+          )}
 
-        {section ? (
-          <>
-            <CommentList
-              sections={sections}
-              comments={comments.filter(
-                (comment) => sectionOf(sections, comment.target) === section.id,
-              )}
-            />
-            <SectionFields
-              section={section}
-              answers={answers}
-              errors={{ all: errors[section.id], show: reviewed }}
-              uploads={{
-                applicationId: id,
-                files,
-                onAdd: addFile,
-                onRemove: removeFile,
-              }}
-              onChange={change}
-            />
-            <div className="mt-12 flex flex-wrap justify-between gap-4 border-t border-slate-200 pt-6">
-              {index > 0 && !detail && (
+          {section ? (
+            <>
+              <CommentList
+                sections={sections}
+                comments={comments.filter(
+                  (comment) =>
+                    sectionOf(sections, comment.target) === section.id,
+                )}
+              />
+              <SectionFields
+                section={section}
+                answers={answers}
+                errors={{ all: errors[section.id], show: reviewed }}
+                uploads={{
+                  applicationId: id,
+                  files,
+                  onAdd: addFile,
+                  onRemove: removeFile,
+                }}
+                onChange={change}
+              />
+              <div className="mt-12 flex flex-wrap justify-between gap-4 border-t border-slate-200 pt-6">
+                {index > 0 && !detail && (
+                  <button
+                    type="button"
+                    className={SECONDARY}
+                    onClick={() => goTo(steps[index - 1].id)}
+                  >
+                    Back
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={SECONDARY}
-                  onClick={() => goTo(steps[index - 1].id)}
+                  className={`${PRIMARY} ml-auto`}
+                  onClick={() => goTo(detail ? REVIEW : steps[index + 1].id)}
                 >
-                  Back
+                  {detail
+                    ? "Back to review"
+                    : `Next: ${steps[index + 1].title}`}
                 </button>
-              )}
-              <button
-                type="button"
-                className={`${PRIMARY} ml-auto`}
-                onClick={() => goTo(detail ? REVIEW : steps[index + 1].id)}
-              >
-                {detail ? "Back to review" : `Next: ${steps[index + 1].title}`}
-              </button>
-            </div>
-          </>
-        ) : (
-          <Review
-            kind={kind}
-            id={id}
-            sections={sections}
-            answers={answers}
-            files={files}
-            hasProfile={hasProfile}
-            returned={returned}
-            comments={comments}
-            errors={errors}
-            goTo={goTo}
-            flush={flush}
-          />
-        )}
+              </div>
+            </>
+          ) : (
+            <Review
+              kind={kind}
+              id={id}
+              sections={sections}
+              answers={answers}
+              files={files}
+              hasProfile={hasProfile}
+              returned={returned}
+              comments={comments}
+              errors={errors}
+              goTo={goTo}
+              flush={flush}
+            />
+          )}
+        </fieldset>
       </main>
     </>
   );
 }
 
 function SaveStatus({
+  ready,
   state,
   onRetry,
 }: {
+  ready: boolean;
   state: SaveState;
   onRetry: () => void;
 }) {
   return (
     <div role="status" className="text-slate-600">
-      {state.status === "saved" && "Saved automatically"}
+      {!ready && "Loading..."}
+      {ready && state.status === "saved" && "Saved automatically"}
       {state.status === "saving" && "Saving..."}
       {state.status === "failed" && (
         <p className="text-red-700">
