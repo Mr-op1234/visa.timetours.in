@@ -72,18 +72,6 @@ const parent = (prefix: string, who: string): Field[] => [
       { id: `${prefix}Nationality`, label: "Nationality", type: "country", required: true },
       { id: `${prefix}PreviousNationality`, label: "Previous nationality", type: "country" },
       { id: `${prefix}Occupation`, label: "Occupation", type: "text" },
-      {
-        id: `${prefix}InDestination`,
-        label: "Currently in the country you are visiting?",
-        type: "yesno",
-      },
-      {
-        id: `${prefix}DestinationStatus`,
-        label: "Immigration status there",
-        type: "text",
-        hint: "For example citizen, permanent resident, visitor.",
-        when: yes(`${prefix}InDestination`),
-      },
     ] satisfies Field[]
   ).map((field: Field) => ({
     ...field,
@@ -92,6 +80,26 @@ const parent = (prefix: string, who: string): Field[] => [
       (field.when?.(answers, row) ?? true),
   })),
 ];
+
+/** Whether a parent is in the country being visited. */
+const inDestination = (prefix: string, who: string): Field[] => {
+  const known = (answers: Answers) => text(answers, `${prefix}Unknown`) !== "yes";
+  return [
+    {
+      id: `${prefix}InDestination`,
+      label: `Is your ${who} in this country now?`,
+      type: "yesno",
+      when: known,
+    },
+    {
+      id: `${prefix}DestinationStatus`,
+      label: `Your ${who}'s immigration status there`,
+      type: "text",
+      hint: "For example citizen, permanent resident, visitor.",
+      when: (answers) => known(answers) && yes(`${prefix}InDestination`)(answers),
+    },
+  ];
+};
 
 const HAS_SPOUSE = ["married", "separated", "partnership"];
 const HAD_SPOUSE = ["divorced", "widowed"];
@@ -198,7 +206,8 @@ const COMPANION: Field[] = [
   { id: "otherFiles", label: "Any other documents", type: "files", fileTypes: PAPERS },
 ];
 
-export const SECTIONS: Section[] = [
+/** About one trip: asked in every visa application. */
+export const TRIP_SECTIONS: Section[] = [
   {
     id: "trip",
     title: "Travel plan",
@@ -274,6 +283,11 @@ export const SECTIONS: Section[] = [
               value < text(answers, "arrivalDate")
                 ? "Departure must be on or after the arrival date."
                 : undefined,
+            // The passport is in the profile, so its advice is shown here too.
+            warn: (_value, answers) => {
+              const expires = text(answers, "passportExpires");
+              return expires ? shortValidity(expires, answers, {}) : undefined;
+            },
           },
           { id: "entryPoint", label: "Airport or border where you will enter", type: "text" },
           { id: "exitPoint", label: "Airport or border where you will leave", type: "text" },
@@ -369,514 +383,8 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    id: "personal",
-    title: "Personal details",
-    groups: [
-      {
-        title: "Your photo",
-        fields: [
-          upload("photoFiles", "Passport-size photo", {
-            fileTypes: ["png", "jpg"],
-            hint: "A recent colour photo of your face against a plain light background.",
-          }),
-        ],
-      },
-      {
-        title: "Name",
-        hint: "Exactly as printed in your passport.",
-        fields: [
-          { id: "givenNames", label: "First name", type: "text", format: "name", required: true, hint: "Shown as Given names in your passport. Include any middle names." },
-          { id: "surname", label: "Last name", type: "text", format: "name", hint: "Shown as Surname in your passport. Leave blank if it has none." },
-          { id: "nativeName", label: "Full name in your own script", type: "text", hint: "For example in Hindi, Arabic or Chinese." },
-          { id: "title", label: "Title", type: "select", options: [["mr", "Mr"], ["mrs", "Mrs"], ["ms", "Ms"], ["miss", "Miss"], ["mx", "Mx"], ["dr", "Dr"], ["prof", "Prof"], ["rev", "Rev"]] },
-          { id: "hasOtherNames", label: "Have you ever used another name?", type: "yesno", required: true, hint: "Maiden name, previous name, alias or religious name." },
-          {
-            id: "otherNames",
-            label: "Other names",
-            type: "list",
-            itemName: "name",
-            required: true,
-            when: yes("hasOtherNames"),
-            fields: [
-              { id: "name", label: "Full name", type: "text", required: true },
-              { id: "kind", label: "Kind of name", type: "select", options: [["maiden", "Maiden name"], ["previous", "Previous legal name"], ["alias", "Alias"], ["other", "Other"]] },
-              { id: "until", label: "Used until", type: "date", date: "past" },
-            ],
-          },
-          upload("nameChangeFiles", "Proof of name change", { when: yes("hasOtherNames") }),
-        ],
-      },
-      {
-        title: "Birth and status",
-        fields: [
-          { id: "sex", label: "Sex", type: "select", required: true, hint: "As shown in your passport.", options: [["female", "Female"], ["male", "Male"], ["x", "X or unspecified"]] },
-          { id: "dateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
-          {
-            id: "maritalStatus",
-            label: "Marital status",
-            type: "select",
-            required: true,
-            options: MARITAL_STATUS,
-          },
-        ],
-      },
-      {
-        title: "Place of birth",
-        hint: "Enter the city first and we'll fill in the state and country. You can change them.",
-        place: { city: "birthCity", state: "birthState", country: "birthCountry" },
-        fields: [
-          { id: "birthCity", label: "City or town of birth", type: "text", required: true },
-          { id: "birthState", label: "State or province of birth", type: "text" },
-          { id: "birthCountry", label: "Country of birth", type: "country", required: true },
-        ],
-      },
-      {
-        title: "Nationality and identity numbers",
-        fields: [
-          { id: "nationality", label: "Current nationality", type: "country", required: true },
-          { id: "birthNationality", label: "Nationality at birth", type: "country", required: true },
-          { id: "nationalityHow", label: "How did you get your current nationality?", type: "select", options: [["birth", "By birth or descent"], ["naturalisation", "By naturalisation"], ["marriage", "By marriage"], ["other", "Other"]] },
-          { id: "hasOtherNationality", label: "Do you hold, or have you held, any other nationality?", type: "yesno", required: true },
-          {
-            id: "otherNationalities",
-            label: "Other nationalities",
-            type: "list",
-            itemName: "nationality",
-            required: true,
-            when: yes("hasOtherNationality"),
-            fields: [
-              { id: "country", label: "Country", type: "country", required: true },
-              { id: "passport", label: "Passport number", type: "text", format: "document" },
-              { id: "from", label: "Held from", type: "date", date: "past" },
-              { id: "to", label: "Held until", type: "date", hint: "Leave blank if you still hold it." },
-            ],
-          },
-          { id: "nationalId", label: "National identity number", type: "text", max: 40, hint: "For example Aadhaar, Emirates ID or CNIC." },
-          { id: "taxId", label: "Tax number", type: "text", max: 40, hint: "For example PAN." },
-          { id: "religion", label: "Religion", type: "text" },
-          upload("otherNationalityFiles", "Other passports or citizenship papers", { when: yes("hasOtherNationality") }),
-          upload("identityFiles", "National identity card"),
-          upload("birthCertificateFiles", "Birth certificate"),
-        ],
-      },
-    ],
-  },
-  {
-    id: "passport",
-    title: "Passport",
-    groups: [
-      {
-        title: "Copy of your passport",
-        hint: "Upload clear photos or scans of the page with your photo, the last page, and any pages with visas or stamps.",
-        fields: [{ id: "passportFiles", label: "Passport", type: "files" }],
-      },
-      {
-        title: "Passport you will travel on",
-        fields: [
-          {
-            id: "passportType",
-            label: "Passport type",
-            type: "select",
-            required: true,
-            options: [
-              ["ordinary", "Ordinary"],
-              ["diplomatic", "Diplomatic"],
-              ["official", "Official or service"],
-              ["emergency", "Emergency or temporary"],
-              ["refugee", "Refugee or stateless travel document"],
-              ["other", "Other travel document"],
-            ],
-          },
-          { id: "passportNumber", label: "Passport number", type: "text", format: "document", required: true },
-          { id: "passportCountry", label: "Issuing country", type: "country", required: true },
-          { id: "passportPlace", label: "Place of issue", type: "text", required: true },
-          { id: "passportAuthority", label: "Issuing authority", type: "text" },
-          { id: "passportFile", label: "File or book number", type: "text", max: 40, hint: "If your passport has one. It is often on the last page." },
-          {
-            id: "passportIssued",
-            label: "Date of issue",
-            type: "date",
-            date: "past",
-            required: true,
-            check: (v, a) => (v < text(a, "dateOfBirth") ? "This is before your date of birth." : undefined),
-          },
-          {
-            id: "passportExpires",
-            label: "Date of expiry",
-            type: "date",
-            required: true,
-            check: (v, a) => {
-              if (v <= text(a, "passportIssued")) return "Expiry must be after the date of issue.";
-              if (v <= text(a, "departureDate")) return "This passport expires before your trip ends. Renew it first.";
-            },
-            warn: shortValidity,
-          },
-          { id: "passportBlankPages", label: "Number of blank pages", type: "number" },
-          { id: "passportEcr", label: "Emigration check status (ECR)", type: "select", when: is("passportCountry", "IN"), options: [["ecnr", "Emigration check not required (non-ECR)"], ["ecr", "Emigration check required (ECR)"]] },
-        ],
-      },
-      {
-        title: "Earlier passports",
-        fields: [
-          { id: "hasOldPassports", label: "Have you had a passport before this one?", type: "yesno", required: true },
-          {
-            id: "oldPassports",
-            label: "Earlier passports",
-            type: "list",
-            itemName: "passport",
-            required: true,
-            when: yes("hasOldPassports"),
-            fields: [
-              { id: "number", label: "Passport number", type: "text", format: "document", required: true },
-              { id: "country", label: "Issuing country", type: "country", required: true },
-              { id: "issued", label: "Date of issue", type: "date", date: "past" },
-              { id: "expires", label: "Date of expiry", type: "date" },
-            ],
-          },
-          ...ask("passportLost", "Has a passport of yours ever been lost or stolen?", "Passport number, when and where it happened, and any police report"),
-          upload("oldPassportFiles", "Copies of earlier passports", { when: yes("hasOldPassports") }),
-          upload("lostPassportFiles", "Police report for the lost or stolen passport", { when: yes("passportLost") }),
-        ],
-      },
-    ],
-  },
-  {
-    id: "contact",
-    title: "Contact and address",
-    groups: [
-      {
-        title: "Phone and email",
-        fields: [
-          { id: "mobile", label: "Mobile number", type: "tel", required: true, hint: "With country code, like +91 98765 43210." },
-          { id: "otherPhone", label: "Home or other phone", type: "tel" },
-          { id: "contactEmail", label: "Email", type: "email", required: true },
-          { id: "previousContacts", label: "Other phone numbers and emails used in the last 5 years", type: "textarea" },
-          {
-            id: "socialMedia",
-            label: "Social media accounts",
-            type: "list",
-            itemName: "account",
-            hint: "Accounts used in the last 5 years.",
-            fields: [
-              { id: "platform", label: "Platform", type: "text", required: true },
-              { id: "handle", label: "Username", type: "text", required: true },
-            ],
-          },
-        ],
-      },
-      {
-        title: "Home address",
-        fields: [
-          ...address("home", { required: true }),
-          { id: "homeSince", label: "Living here since", type: "date", date: "past" },
-          { id: "homeOwnership", label: "Home is", type: "select", options: [["owned", "Owned by you"], ["rented", "Rented"], ["family", "Owned by family"], ["employer", "Provided by employer"], ["other", "Other"]] },
-          { id: "mailingSame", label: "Is your postal address the same?", type: "yesno", required: true },
-          ...address("mailing", { required: true, when: is("mailingSame", "no") }),
-          {
-            id: "previousAddresses",
-            label: "Other addresses in the last 10 years",
-            type: "list",
-            itemName: "address",
-            fields: [
-              { id: "address", label: "Full address", type: "text", required: true, max: 300 },
-              { id: "country", label: "Country", type: "country", required: true },
-              { id: "from", label: "From", type: "date", date: "past" },
-              { id: "to", label: "To", type: "date", date: "past" },
-            ],
-          },
-          upload("addressFiles", "Proof of address", { hint: "For example a utility bill, rent agreement or bank letter." }),
-        ],
-      },
-      {
-        title: "Residence outside your country of nationality",
-        fields: [
-          { id: "livesAbroad", label: "Do you live in a country other than your nationality?", type: "yesno", required: true },
-          { id: "residencePermitType", label: "Residence permit or visa type", type: "text", required: true, when: yes("livesAbroad") },
-          { id: "residencePermitNumber", label: "Permit number", type: "text", max: 40, required: true, when: yes("livesAbroad") },
-          { id: "residencePermitExpires", label: "Permit valid until", type: "date", when: yes("livesAbroad") },
-          { id: "canReturn", label: "Are you allowed to return there after this trip?", type: "yesno", required: true, when: yes("livesAbroad") },
-          upload("residenceFiles", "Residence permit or visa", { when: yes("livesAbroad") }),
-        ],
-      },
-      {
-        title: "Emergency contact",
-        fields: [
-          { id: "emergencyName", label: "Full name", type: "text", required: true },
-          { id: "emergencyRelation", label: "Relationship to you", type: "text", required: true },
-          { id: "emergencyPhone", label: "Phone", type: "tel", required: true },
-          { id: "emergencyEmail", label: "Email", type: "email" },
-          { id: "emergencyAddress", label: "Address", type: "textarea" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "family",
-    title: "Family",
-    groups: [
-      { title: "Father", fields: parent("father", "Father") },
-      { title: "Mother", fields: parent("mother", "Mother") },
-      {
-        title: "Spouse or partner",
-        when: is("maritalStatus", ...HAS_SPOUSE),
-        fields: [
-          { id: "spouseGivenNames", label: "First name", type: "text", format: "name", required: true },
-          { id: "spouseSurname", label: "Last name", type: "text", format: "name" },
-          { id: "spouseMaidenName", label: "Last name at birth", type: "text", format: "name" },
-          { id: "spouseDateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
-          { id: "spouseBirthPlace", label: "City of birth", type: "text" },
-          { id: "spouseBirthCountry", label: "Country of birth", type: "country" },
-          { id: "spouseNationality", label: "Nationality", type: "country", required: true },
-          { id: "spousePassport", label: "Passport number", type: "text", format: "document" },
-          { id: "spouseOccupation", label: "Occupation", type: "text" },
-          { id: "spousePhone", label: "Phone", type: "tel" },
-          { id: "marriageDate", label: "Date of marriage", type: "date", date: "past" },
-          { id: "marriagePlace", label: "Place of marriage", type: "text" },
-          { id: "spouseTravelling", label: "Travelling with you?", type: "yesno" },
-          { id: "spouseAddress", label: "Address, if different from yours", type: "textarea" },
-          upload("marriageFiles", "Marriage or partnership certificate"),
-        ],
-      },
-      {
-        title: "Former spouse",
-        when: is("maritalStatus", ...HAD_SPOUSE),
-        fields: [
-          { id: "formerSpouseName", label: "Full name", type: "text", required: true },
-          { id: "formerSpouseDateOfBirth", label: "Date of birth", type: "date", date: "past" },
-          { id: "formerSpouseNationality", label: "Nationality", type: "country" },
-          { id: "formerMarriageDate", label: "Date of marriage", type: "date", date: "past" },
-          { id: "marriageEnded", label: "Date the marriage ended", type: "date", date: "past" },
-          { id: "marriageEndedHow", label: "How and where it ended", type: "text" },
-          upload("marriageEndedFiles", "Divorce papers or death certificate"),
-        ],
-      },
-      {
-        title: "Parent or guardian",
-        hint: "Needed because the applicant is under 18.",
-        when: isMinor,
-        fields: [
-          { id: "guardianName", label: "Full name", type: "text", required: true },
-          { id: "guardianRelation", label: "Relationship to the applicant", type: "text", required: true },
-          { id: "guardianNationality", label: "Nationality", type: "country", required: true },
-          { id: "guardianPhone", label: "Phone", type: "tel", required: true },
-          { id: "guardianEmail", label: "Email", type: "email" },
-          { id: "guardianAddress", label: "Address, if different", type: "textarea" },
-          { id: "guardianConsent", label: "Do all parents or guardians agree to this trip?", type: "yesno", required: true },
-          upload("guardianFiles", "Signed consent letter and guardian's ID"),
-        ],
-      },
-      {
-        title: "Children and relatives",
-        fields: [
-          { id: "hasChildren", label: "Do you have children?", type: "yesno", required: true },
-          {
-            id: "children",
-            label: "Children",
-            type: "list",
-            itemName: "child",
-            required: true,
-            when: yes("hasChildren"),
-            fields: [
-              { id: "name", label: "Full name", type: "text", required: true },
-              { id: "dateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
-              { id: "birthPlace", label: "Place of birth", type: "text" },
-              { id: "nationality", label: "Nationality", type: "country", required: true },
-              { id: "passport", label: "Passport number", type: "text", format: "document" },
-              { id: "travelling", label: "Travelling with you?", type: "yesno" },
-            ],
-          },
-          { id: "hasRelatives", label: "Do you have relatives in the country you are visiting?", type: "yesno", required: true },
-          {
-            id: "relatives",
-            label: "Relatives there",
-            type: "list",
-            itemName: "relative",
-            required: true,
-            when: yes("hasRelatives"),
-            fields: [
-              { id: "name", label: "Full name", type: "text", required: true },
-              { id: "relation", label: "Relationship to you", type: "text", required: true },
-              { id: "status", label: "Immigration status", type: "text", hint: "For example citizen or permanent resident." },
-              { id: "phone", label: "Phone", type: "tel" },
-              { id: "address", label: "Address", type: "text", max: 300 },
-            ],
-          },
-          { id: "euFamily", label: "Are you a family member of an EU, EEA, Swiss or UK citizen?", type: "yesno" },
-          { id: "euFamilyName", label: "Their full name", type: "text", required: true, when: yes("euFamily") },
-          { id: "euFamilyDateOfBirth", label: "Their date of birth", type: "date", date: "past", when: yes("euFamily") },
-          { id: "euFamilyNationality", label: "Their nationality", type: "country", required: true, when: yes("euFamily") },
-          { id: "euFamilyDocument", label: "Their passport or ID number", type: "text", max: 40, when: yes("euFamily") },
-          { id: "euFamilyRelation", label: "Your relationship to them", type: "text", required: true, when: yes("euFamily") },
-          upload("childrenFiles", "Children's birth certificates or passports", { when: yes("hasChildren") }),
-          upload("relativesFiles", "Relatives' ID or proof of status", { when: yes("hasRelatives") }),
-          upload("euFamilyFiles", "Proof of your relationship and their ID", { when: yes("euFamily") }),
-        ],
-      },
-    ],
-  },
-  {
-    id: "work",
-    title: "Work and education",
-    groups: [
-      {
-        title: "Current situation",
-        fields: [
-          {
-            id: "workStatus",
-            label: "What do you do now?",
-            type: "select",
-            required: true,
-            options: [
-              ["employed", "Employed"],
-              ["self-employed", "Self-employed or business owner"],
-              ["government", "Government service"],
-              ["student", "Student"],
-              ["homemaker", "Homemaker"],
-              ["retired", "Retired"],
-              ["unemployed", "Not working"],
-              ["child", "Child, not in school"],
-              ["other", "Other"],
-            ],
-          },
-          { id: "workStatusOther", label: "Describe your situation", type: "text", required: true, when: is("workStatus", "other") },
-          {
-            id: "notWorkingReason",
-            label: "Reason for not working",
-            type: "textarea",
-            required: true,
-            hint: "For example looking for a job, taking a break, health, or caring for family.",
-            when: is("workStatus", "unemployed"),
-          },
-          upload("pensionFiles", "Pension papers or proof of retirement", { when: is("workStatus", "retired") }),
-          upload("situationFiles", "Supporting documents", { when: is("workStatus", "homemaker", "unemployed", "child", "other") }),
-        ],
-      },
-      {
-        title: "Current employer or business",
-        when: is("workStatus", ...EMPLOYED),
-        fields: [
-          { id: "employerName", label: "Employer or business name", type: "text", required: true },
-          { id: "jobTitle", label: "Job title", type: "text", required: true },
-          { id: "jobDepartment", label: "Department", type: "text" },
-          { id: "jobSince", label: "Working here since", type: "date", date: "past", required: true },
-          { id: "monthlySalary", label: "Monthly income, with currency", type: "text", required: true, hint: "For example INR 85,000." },
-          { id: "employerPhone", label: "Work phone", type: "tel" },
-          { id: "employerEmail", label: "Work email", type: "email" },
-          { id: "businessRegistration", label: "Business registration or GST number", type: "text", max: 40, when: is("workStatus", "self-employed") },
-          ...address("employer", { required: true }),
-          { id: "jobDuties", label: "What does your job involve?", type: "textarea" },
-          { id: "leaveApproved", label: "Has your leave been approved?", type: "yesno", when: is("workStatus", "employed", "government") },
-        ],
-      },
-      {
-        title: "Proof of employment",
-        hint: "For example your employment certificate, offer letter, joining letter, recent payslips or leave approval.",
-        when: is("workStatus", "employed", "government"),
-        fields: [
-          { id: "employmentFiles", label: "Proof of employment", type: "files", fileTypes: PAPERS },
-        ],
-      },
-      {
-        title: "Business papers",
-        hint: "For example your business registration, tax returns, bank statements, licences or accounts.",
-        when: is("workStatus", "self-employed"),
-        fields: [
-          {
-            id: "businessFiles",
-            label: "Business papers",
-            type: "files",
-            fileTypes: PAPERS,
-          },
-        ],
-      },
-      {
-        title: "Current school or university",
-        when: is("workStatus", "student"),
-        fields: [
-          { id: "currentSchool", label: "Name", type: "text", required: true },
-          { id: "currentCourse", label: "Course or class", type: "text", required: true },
-          { id: "currentSchoolPhone", label: "Phone", type: "tel" },
-          { id: "currentSchoolAddress", label: "Address", type: "textarea", required: true },
-        ],
-      },
-      {
-        title: "Student documents",
-        when: is("workStatus", "student"),
-        fields: [
-          { id: "feeReceiptFiles", label: "Fee payment receipts", type: "files", fileTypes: PAPERS },
-          { id: "studentIdFiles", label: "Student ID card", type: "files", fileTypes: PAPERS },
-          { id: "studentOtherFiles", label: "Other student documents", type: "files", fileTypes: PAPERS },
-        ],
-      },
-      {
-        title: "Work history",
-        fields: [
-          {
-            id: "previousJobs",
-            label: "Jobs in the last 5 years",
-            type: "list",
-            itemName: "job",
-            hint: "Leave out your current job.",
-            fields: [
-              { id: "employer", label: "Employer", type: "text", required: true },
-              { id: "title", label: "Job title", type: "text", required: true },
-              { id: "from", label: "From", type: "date", date: "past", required: true },
-              { id: "to", label: "To", type: "date", date: "past", required: true, check: (v, _a, row) => (row.from && v < row.from ? "Must be on or after the start date." : undefined) },
-              { id: "address", label: "Employer address and phone", type: "text", max: 300 },
-              { id: "supervisor", label: "Supervisor", type: "text" },
-            ],
-          },
-          upload("experienceFiles", "Experience or relieving letters"),
-        ],
-      },
-      {
-        title: "Education",
-        fields: [
-          {
-            id: "educationLevel",
-            label: "Highest level completed",
-            type: "select",
-            required: true,
-            options: [
-              ["none", "None"],
-              ["primary", "Primary school"],
-              ["secondary", "Secondary school"],
-              ["diploma", "Diploma or vocational"],
-              ["bachelor", "Bachelor's degree"],
-              ["master", "Master's degree"],
-              ["doctorate", "Doctorate"],
-            ],
-          },
-          {
-            id: "education",
-            label: "Schools and universities attended",
-            type: "list",
-            itemName: "school",
-            fields: [
-              { id: "name", label: "Name", type: "text", required: true },
-              { id: "course", label: "Course or qualification", type: "text" },
-              { id: "place", label: "City and country", type: "text" },
-              { id: "from", label: "From", type: "date", date: "past" },
-              { id: "to", label: "To", type: "date" },
-            ],
-          },
-          upload("educationFiles", "Degree certificates and mark sheets"),
-        ],
-      },
-      {
-        title: "Service and memberships",
-        fields: [
-          ...ask("militaryService", "Have you served in a military, police or security organisation?", "Country, branch, rank, role and dates"),
-          ...ask("specialTraining", "Do you have training in firearms, explosives, or nuclear, biological or chemical materials?"),
-          { id: "organisations", label: "Professional, social or charity organisations you belong to", type: "textarea" },
-          upload("serviceFiles", "Service record or discharge papers", { when: yes("militaryService") }),
-        ],
-      },
-    ],
-  },
-  {
-    id: "history",
-    title: "Travel history",
+    id: "visit",
+    title: "Your destination",
     groups: [
       {
         title: "The country you are visiting",
@@ -909,46 +417,27 @@ export const SECTIONS: Section[] = [
         ],
       },
       {
-        title: "Other travel",
+        title: "Family in this country",
         fields: [
+          { id: "hasRelatives", label: "Do you have relatives in the country you are visiting?", type: "yesno", required: true },
           {
-            id: "trips",
-            label: "Countries visited in the last 10 years",
+            id: "relatives",
+            label: "Relatives there",
             type: "list",
-            itemName: "trip",
+            itemName: "relative",
+            required: true,
+            when: yes("hasRelatives"),
             fields: [
-              { id: "country", label: "Country", type: "country", required: true },
-              { id: "from", label: "Arrived", type: "date", date: "past" },
-              { id: "to", label: "Left", type: "date", date: "past" },
-              { id: "purpose", label: "Purpose", type: "text" },
+              { id: "name", label: "Full name", type: "text", required: true },
+              { id: "relation", label: "Relationship to you", type: "text", required: true },
+              { id: "status", label: "Immigration status", type: "text", hint: "For example citizen or permanent resident." },
+              { id: "phone", label: "Phone", type: "tel" },
+              { id: "address", label: "Address", type: "text", max: 300 },
             ],
           },
-          {
-            id: "validVisas",
-            label: "Valid visas and residence permits you hold",
-            type: "list",
-            itemName: "visa",
-            hint: "Include every country.",
-            fields: [
-              { id: "country", label: "Country", type: "country", required: true },
-              { id: "type", label: "Type", type: "text" },
-              { id: "number", label: "Number", type: "text", max: 40 },
-              { id: "expires", label: "Valid until", type: "date", required: true },
-            ],
-          },
-          upload("validVisaFiles", "Copies of valid visas and entry stamps"),
-        ],
-      },
-      {
-        title: "Refusals and immigration problems",
-        hint: "Answer for every country, not only this one.",
-        fields: [
-          ...ask("visaRefused", "Have you ever been refused a visa?", "Country, date, visa type and reason given"),
-          ...ask("entryRefused", "Have you ever been refused entry at a border?", "Country, date and reason"),
-          ...ask("visaCancelled", "Has a visa of yours ever been cancelled or revoked?", "Country, date and reason"),
-          ...ask("deported", "Have you ever been deported, removed or told to leave a country?", "Country, date and reason"),
-          ...ask("overstayed", "Have you ever overstayed a visa or broken its conditions?", "Country, dates and what happened"),
-          upload("refusalFiles", "Refusal letters and related papers", { when: anyYes("visaRefused", "entryRefused", "visaCancelled", "deported", "overstayed") }),
+          upload("relativesFiles", "Relatives' ID or proof of status", { when: yes("hasRelatives") }),
+          ...inDestination("father", "father"),
+          ...inDestination("mother", "mother"),
         ],
       },
     ],
@@ -1078,14 +567,6 @@ export const SECTIONS: Section[] = [
               ["sponsor", "Covered by sponsor"],
             ],
           },
-          { id: "savings", label: "Savings, with currency", type: "text" },
-          { id: "annualIncome", label: "Yearly income, with currency", type: "text" },
-          { id: "otherIncome", label: "Other income", type: "text", hint: "For example rent, pension or investments." },
-          { id: "monthlySpending", label: "Usual monthly spending, with currency", type: "text" },
-          { id: "property", label: "Property or assets you own", type: "textarea" },
-          upload("bankFiles", "Bank statements", { hint: "Usually the last 3 to 6 months." }),
-          upload("incomeFiles", "Tax returns or proof of income"),
-          upload("propertyFiles", "Property or investment papers"),
         ],
       },
       {
@@ -1119,39 +600,34 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    id: "background",
-    title: "Health and background",
+    id: "readiness",
+    title: "Before you travel",
     groups: [
       {
-        title: "Health",
+        title: "Health on this trip",
         fields: [
           ...ask("contagiousDisease", "Do you have a serious contagious disease, such as tuberculosis?"),
           ...ask("medicalCondition", "Do you have a condition that may need treatment during the trip?", "Condition and medicines you take"),
-          ...ask("disability", "Do you need any assistance or accessibility support?", "What support do you need?"),
-          ...ask("drugUse", "Have you ever been addicted to, or misused, drugs?"),
           { id: "pregnant", label: "Are you pregnant?", type: "yesno", when: is("sex", "female", "x"), hint: "Leave blank if it does not apply." },
           { id: "dueDate", label: "Due date", type: "date", when: (a) => is("sex", "female", "x")(a) && yes("pregnant")(a) },
-          { id: "vaccinations", label: "Vaccinations", type: "textarea", hint: "For example yellow fever, polio or COVID-19, with dates." },
-          upload("healthFiles", "Medical reports or prescriptions", { when: anyYes("contagiousDisease", "medicalCondition", "disability", "drugUse") }),
-          upload("vaccinationFiles", "Vaccination certificates"),
+          upload("healthFiles", "Medical reports or prescriptions", { when: anyYes("contagiousDisease", "medicalCondition") }),
         ],
       },
       {
-        title: "Legal and security questions",
-        hint: "Visa offices ask everyone these questions. A wrong answer can lead to a refusal, so answer honestly.",
+        title: "Travelling under 18",
+        when: isMinor,
         fields: [
-          ...ask("arrested", "Have you ever been arrested or convicted of any offence, in any country?", "Offence, country, date and outcome"),
-          ...ask("pendingCase", "Are any charges or court cases pending against you?"),
-          ...ask("drugTrafficking", "Have you ever been involved in making, selling or trafficking drugs?"),
-          ...ask("humanTrafficking", "Have you ever been involved in human trafficking, smuggling or prostitution?"),
-          ...ask("moneyLaundering", "Have you ever been involved in money laundering or fraud?"),
-          ...ask("terrorism", "Have you ever supported, belonged to or taken part in a terrorist or extremist group?"),
-          ...ask("warCrimes", "Have you ever taken part in genocide, torture, war crimes or other human rights abuses?"),
-          ...ask("falseInformation", "Have you ever given false information or documents for a visa?"),
-          ...ask("illegalWork", "Have you ever worked abroad without permission?"),
+          { id: "guardianConsent", label: "Do all parents or guardians agree to this trip?", type: "yesno", required: true },
+          upload("guardianFiles", "Signed consent letter and guardian's ID"),
+        ],
+      },
+      {
+        title: "Other details",
+        fields: [
+          { id: "leaveApproved", label: "Has your leave been approved?", type: "yesno", when: is("workStatus", "employed", "government") },
+          { id: "canReturn", label: "Are you allowed to return to the country you live in after this trip?", type: "yesno", required: true, when: yes("livesAbroad") },
+          { id: "passportBlankPages", label: "Number of blank pages", type: "number" },
           { id: "additionalInfo", label: "Anything else the visa office should know", type: "textarea" },
-          upload("policeFiles", "Police clearance certificate"),
-          upload("courtFiles", "Court or police papers", { when: anyYes("arrested", "pendingCase") }),
           upload("additionalFiles", "Any other documents"),
         ],
       },
@@ -1185,3 +661,600 @@ export const SECTIONS: Section[] = [
     ],
   },
 ];
+
+/**
+ * About the person, and the same for every trip: asked once, in the personal
+ * profile, and copied into each application.
+ */
+export const PROFILE_SECTIONS: Section[] = [
+  {
+    id: "personal",
+    title: "Personal details",
+    groups: [
+      {
+        title: "Your photo",
+        fields: [
+          upload("photoFiles", "Passport-size photo", {
+            fileTypes: ["png", "jpg"],
+            hint: "A recent colour photo of your face against a plain light background.",
+          }),
+        ],
+      },
+      {
+        title: "Name",
+        hint: "Exactly as printed in your passport.",
+        fields: [
+          { id: "givenNames", label: "First name", type: "text", format: "name", required: true, hint: "Shown as Given names in your passport. Include any middle names." },
+          { id: "surname", label: "Last name", type: "text", format: "name", hint: "Shown as Surname in your passport. Leave blank if it has none." },
+          { id: "nativeName", label: "Full name in your own script", type: "text", hint: "For example in Hindi, Arabic or Chinese." },
+          { id: "title", label: "Title", type: "select", options: [["mr", "Mr"], ["mrs", "Mrs"], ["ms", "Ms"], ["miss", "Miss"], ["mx", "Mx"], ["dr", "Dr"], ["prof", "Prof"], ["rev", "Rev"]] },
+          { id: "hasOtherNames", label: "Have you ever used another name?", type: "yesno", required: true, hint: "Maiden name, previous name, alias or religious name." },
+          {
+            id: "otherNames",
+            label: "Other names",
+            type: "list",
+            itemName: "name",
+            required: true,
+            when: yes("hasOtherNames"),
+            fields: [
+              { id: "name", label: "Full name", type: "text", required: true },
+              { id: "kind", label: "Kind of name", type: "select", options: [["maiden", "Maiden name"], ["previous", "Previous legal name"], ["alias", "Alias"], ["other", "Other"]] },
+              { id: "until", label: "Used until", type: "date", date: "past" },
+            ],
+          },
+          upload("nameChangeFiles", "Proof of name change", { when: yes("hasOtherNames") }),
+        ],
+      },
+      {
+        title: "Birth and status",
+        fields: [
+          { id: "sex", label: "Sex", type: "select", required: true, hint: "As shown in your passport.", options: [["female", "Female"], ["male", "Male"], ["x", "X or unspecified"]] },
+          { id: "dateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
+          {
+            id: "maritalStatus",
+            label: "Marital status",
+            type: "select",
+            required: true,
+            options: MARITAL_STATUS,
+          },
+        ],
+      },
+      {
+        title: "Place of birth",
+        hint: "Enter the city first and we'll fill in the state and country. You can change them.",
+        place: { city: "birthCity", state: "birthState", country: "birthCountry" },
+        fields: [
+          { id: "birthCity", label: "City or town of birth", type: "text", required: true },
+          { id: "birthState", label: "State or province of birth", type: "text" },
+          { id: "birthCountry", label: "Country of birth", type: "country", required: true },
+        ],
+      },
+      {
+        title: "Nationality and identity numbers",
+        fields: [
+          { id: "nationality", label: "Current nationality", type: "country", required: true },
+          { id: "birthNationality", label: "Nationality at birth", type: "country", required: true },
+          { id: "nationalityHow", label: "How did you get your current nationality?", type: "select", options: [["birth", "By birth or descent"], ["naturalisation", "By naturalisation"], ["marriage", "By marriage"], ["other", "Other"]] },
+          { id: "hasOtherNationality", label: "Do you hold, or have you held, any other nationality?", type: "yesno", required: true },
+          {
+            id: "otherNationalities",
+            label: "Other nationalities",
+            type: "list",
+            itemName: "nationality",
+            required: true,
+            when: yes("hasOtherNationality"),
+            fields: [
+              { id: "country", label: "Country", type: "country", required: true },
+              { id: "passport", label: "Passport number", type: "text", format: "document" },
+              { id: "from", label: "Held from", type: "date", date: "past" },
+              { id: "to", label: "Held until", type: "date", hint: "Leave blank if you still hold it." },
+            ],
+          },
+          { id: "nationalId", label: "National identity number", type: "text", max: 40, hint: "For example Aadhaar, Emirates ID or CNIC." },
+          { id: "taxId", label: "Tax number", type: "text", max: 40, hint: "For example PAN." },
+          { id: "religion", label: "Religion", type: "text" },
+          upload("otherNationalityFiles", "Other passports or citizenship papers", { when: yes("hasOtherNationality") }),
+          upload("identityFiles", "National identity card"),
+          upload("birthCertificateFiles", "Birth certificate"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "passport",
+    title: "Passport",
+    groups: [
+      {
+        title: "Copy of your passport",
+        hint: "Upload clear photos or scans of the page with your photo, the last page, and any pages with visas or stamps.",
+        fields: [{ id: "passportFiles", label: "Passport", type: "files" }],
+      },
+      {
+        title: "Current passport",
+        fields: [
+          {
+            id: "passportType",
+            label: "Passport type",
+            type: "select",
+            required: true,
+            options: [
+              ["ordinary", "Ordinary"],
+              ["diplomatic", "Diplomatic"],
+              ["official", "Official or service"],
+              ["emergency", "Emergency or temporary"],
+              ["refugee", "Refugee or stateless travel document"],
+              ["other", "Other travel document"],
+            ],
+          },
+          { id: "passportNumber", label: "Passport number", type: "text", format: "document", required: true },
+          { id: "passportCountry", label: "Issuing country", type: "country", required: true },
+          { id: "passportPlace", label: "Place of issue", type: "text", required: true },
+          { id: "passportAuthority", label: "Issuing authority", type: "text" },
+          { id: "passportFile", label: "File or book number", type: "text", max: 40, hint: "If your passport has one. It is often on the last page." },
+          {
+            id: "passportIssued",
+            label: "Date of issue",
+            type: "date",
+            date: "past",
+            required: true,
+            check: (v, a) => (v < text(a, "dateOfBirth") ? "This is before your date of birth." : undefined),
+          },
+          {
+            id: "passportExpires",
+            label: "Date of expiry",
+            type: "date",
+            required: true,
+            check: (v, a) => {
+              if (v <= text(a, "passportIssued")) return "Expiry must be after the date of issue.";
+              if (v <= text(a, "departureDate")) return "This passport expires before your trip ends. Renew it first.";
+            },
+            warn: shortValidity,
+          },
+          { id: "passportEcr", label: "Emigration check status (ECR)", type: "select", when: is("passportCountry", "IN"), options: [["ecnr", "Emigration check not required (non-ECR)"], ["ecr", "Emigration check required (ECR)"]] },
+        ],
+      },
+      {
+        title: "Earlier passports",
+        fields: [
+          { id: "hasOldPassports", label: "Have you had a passport before this one?", type: "yesno", required: true },
+          {
+            id: "oldPassports",
+            label: "Earlier passports",
+            type: "list",
+            itemName: "passport",
+            required: true,
+            when: yes("hasOldPassports"),
+            fields: [
+              { id: "number", label: "Passport number", type: "text", format: "document", required: true },
+              { id: "country", label: "Issuing country", type: "country", required: true },
+              { id: "issued", label: "Date of issue", type: "date", date: "past" },
+              { id: "expires", label: "Date of expiry", type: "date" },
+            ],
+          },
+          ...ask("passportLost", "Has a passport of yours ever been lost or stolen?", "Passport number, when and where it happened, and any police report"),
+          upload("oldPassportFiles", "Copies of earlier passports", { when: yes("hasOldPassports") }),
+          upload("lostPassportFiles", "Police report for the lost or stolen passport", { when: yes("passportLost") }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "contact",
+    title: "Contact and address",
+    groups: [
+      {
+        title: "Phone and email",
+        fields: [
+          { id: "mobile", label: "Mobile number", type: "tel", required: true, hint: "With country code, like +91 98765 43210." },
+          { id: "otherPhone", label: "Home or other phone", type: "tel" },
+          { id: "contactEmail", label: "Email", type: "email", required: true },
+          { id: "previousContacts", label: "Other phone numbers and emails used in the last 5 years", type: "textarea" },
+          {
+            id: "socialMedia",
+            label: "Social media accounts",
+            type: "list",
+            itemName: "account",
+            hint: "Accounts used in the last 5 years.",
+            fields: [
+              { id: "platform", label: "Platform", type: "text", required: true },
+              { id: "handle", label: "Username", type: "text", required: true },
+            ],
+          },
+        ],
+      },
+      {
+        title: "Home address",
+        fields: [
+          ...address("home", { required: true }),
+          { id: "homeSince", label: "Living here since", type: "date", date: "past" },
+          { id: "homeOwnership", label: "Home is", type: "select", options: [["owned", "Owned by you"], ["rented", "Rented"], ["family", "Owned by family"], ["employer", "Provided by employer"], ["other", "Other"]] },
+          { id: "mailingSame", label: "Is your postal address the same?", type: "yesno", required: true },
+          ...address("mailing", { required: true, when: is("mailingSame", "no") }),
+          {
+            id: "previousAddresses",
+            label: "Other addresses in the last 10 years",
+            type: "list",
+            itemName: "address",
+            fields: [
+              { id: "address", label: "Full address", type: "text", required: true, max: 300 },
+              { id: "country", label: "Country", type: "country", required: true },
+              { id: "from", label: "From", type: "date", date: "past" },
+              { id: "to", label: "To", type: "date", date: "past" },
+            ],
+          },
+          upload("addressFiles", "Proof of address", { hint: "For example a utility bill, rent agreement or bank letter." }),
+        ],
+      },
+      {
+        title: "Residence outside your country of nationality",
+        fields: [
+          { id: "livesAbroad", label: "Do you live in a country other than your nationality?", type: "yesno", required: true },
+          { id: "residencePermitType", label: "Residence permit or visa type", type: "text", required: true, when: yes("livesAbroad") },
+          { id: "residencePermitNumber", label: "Permit number", type: "text", max: 40, required: true, when: yes("livesAbroad") },
+          { id: "residencePermitExpires", label: "Permit valid until", type: "date", when: yes("livesAbroad") },
+          upload("residenceFiles", "Residence permit or visa", { when: yes("livesAbroad") }),
+        ],
+      },
+      {
+        title: "Emergency contact",
+        fields: [
+          { id: "emergencyName", label: "Full name", type: "text", required: true },
+          { id: "emergencyRelation", label: "Relationship to you", type: "text", required: true },
+          { id: "emergencyPhone", label: "Phone", type: "tel", required: true },
+          { id: "emergencyEmail", label: "Email", type: "email" },
+          { id: "emergencyAddress", label: "Address", type: "textarea" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "family",
+    title: "Family",
+    groups: [
+      { title: "Father", fields: parent("father", "Father") },
+      { title: "Mother", fields: parent("mother", "Mother") },
+      {
+        title: "Spouse or partner",
+        when: is("maritalStatus", ...HAS_SPOUSE),
+        fields: [
+          { id: "spouseGivenNames", label: "First name", type: "text", format: "name", required: true },
+          { id: "spouseSurname", label: "Last name", type: "text", format: "name" },
+          { id: "spouseMaidenName", label: "Last name at birth", type: "text", format: "name" },
+          { id: "spouseDateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
+          { id: "spouseBirthPlace", label: "City of birth", type: "text" },
+          { id: "spouseBirthCountry", label: "Country of birth", type: "country" },
+          { id: "spouseNationality", label: "Nationality", type: "country", required: true },
+          { id: "spousePassport", label: "Passport number", type: "text", format: "document" },
+          { id: "spouseOccupation", label: "Occupation", type: "text" },
+          { id: "spousePhone", label: "Phone", type: "tel" },
+          { id: "marriageDate", label: "Date of marriage", type: "date", date: "past" },
+          { id: "marriagePlace", label: "Place of marriage", type: "text" },
+          { id: "spouseAddress", label: "Address, if different from yours", type: "textarea" },
+          upload("marriageFiles", "Marriage or partnership certificate"),
+        ],
+      },
+      {
+        title: "Former spouse",
+        when: is("maritalStatus", ...HAD_SPOUSE),
+        fields: [
+          { id: "formerSpouseName", label: "Full name", type: "text", required: true },
+          { id: "formerSpouseDateOfBirth", label: "Date of birth", type: "date", date: "past" },
+          { id: "formerSpouseNationality", label: "Nationality", type: "country" },
+          { id: "formerMarriageDate", label: "Date of marriage", type: "date", date: "past" },
+          { id: "marriageEnded", label: "Date the marriage ended", type: "date", date: "past" },
+          { id: "marriageEndedHow", label: "How and where it ended", type: "text" },
+          upload("marriageEndedFiles", "Divorce papers or death certificate"),
+        ],
+      },
+      {
+        title: "Parent or guardian",
+        hint: "Needed because the applicant is under 18.",
+        when: isMinor,
+        fields: [
+          { id: "guardianName", label: "Full name", type: "text", required: true },
+          { id: "guardianRelation", label: "Relationship to the applicant", type: "text", required: true },
+          { id: "guardianNationality", label: "Nationality", type: "country", required: true },
+          { id: "guardianPhone", label: "Phone", type: "tel", required: true },
+          { id: "guardianEmail", label: "Email", type: "email" },
+          { id: "guardianAddress", label: "Address, if different", type: "textarea" },
+        ],
+      },
+      {
+        title: "Children and EU family",
+        fields: [
+          { id: "hasChildren", label: "Do you have children?", type: "yesno", required: true },
+          {
+            id: "children",
+            label: "Children",
+            type: "list",
+            itemName: "child",
+            required: true,
+            when: yes("hasChildren"),
+            fields: [
+              { id: "name", label: "Full name", type: "text", required: true },
+              { id: "dateOfBirth", label: "Date of birth", type: "date", date: "past", required: true },
+              { id: "birthPlace", label: "Place of birth", type: "text" },
+              { id: "nationality", label: "Nationality", type: "country", required: true },
+              { id: "passport", label: "Passport number", type: "text", format: "document" },
+            ],
+          },
+          { id: "euFamily", label: "Are you a family member of an EU, EEA, Swiss or UK citizen?", type: "yesno" },
+          { id: "euFamilyName", label: "Their full name", type: "text", required: true, when: yes("euFamily") },
+          { id: "euFamilyDateOfBirth", label: "Their date of birth", type: "date", date: "past", when: yes("euFamily") },
+          { id: "euFamilyNationality", label: "Their nationality", type: "country", required: true, when: yes("euFamily") },
+          { id: "euFamilyDocument", label: "Their passport or ID number", type: "text", max: 40, when: yes("euFamily") },
+          { id: "euFamilyRelation", label: "Your relationship to them", type: "text", required: true, when: yes("euFamily") },
+          upload("childrenFiles", "Children's birth certificates or passports", { when: yes("hasChildren") }),
+          upload("euFamilyFiles", "Proof of your relationship and their ID", { when: yes("euFamily") }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "work",
+    title: "Work and education",
+    groups: [
+      {
+        title: "Current situation",
+        fields: [
+          {
+            id: "workStatus",
+            label: "What do you do now?",
+            type: "select",
+            required: true,
+            options: [
+              ["employed", "Employed"],
+              ["self-employed", "Self-employed or business owner"],
+              ["government", "Government service"],
+              ["student", "Student"],
+              ["homemaker", "Homemaker"],
+              ["retired", "Retired"],
+              ["unemployed", "Not working"],
+              ["child", "Child, not in school"],
+              ["other", "Other"],
+            ],
+          },
+          { id: "workStatusOther", label: "Describe your situation", type: "text", required: true, when: is("workStatus", "other") },
+          {
+            id: "notWorkingReason",
+            label: "Reason for not working",
+            type: "textarea",
+            required: true,
+            hint: "For example looking for a job, taking a break, health, or caring for family.",
+            when: is("workStatus", "unemployed"),
+          },
+          upload("pensionFiles", "Pension papers or proof of retirement", { when: is("workStatus", "retired") }),
+          upload("situationFiles", "Supporting documents", { when: is("workStatus", "homemaker", "unemployed", "child", "other") }),
+        ],
+      },
+      {
+        title: "Current employer or business",
+        when: is("workStatus", ...EMPLOYED),
+        fields: [
+          { id: "employerName", label: "Employer or business name", type: "text", required: true },
+          { id: "jobTitle", label: "Job title", type: "text", required: true },
+          { id: "jobDepartment", label: "Department", type: "text" },
+          { id: "jobSince", label: "Working here since", type: "date", date: "past", required: true },
+          { id: "monthlySalary", label: "Monthly income, with currency", type: "text", required: true, hint: "For example INR 85,000." },
+          { id: "employerPhone", label: "Work phone", type: "tel" },
+          { id: "employerEmail", label: "Work email", type: "email" },
+          { id: "businessRegistration", label: "Business registration or GST number", type: "text", max: 40, when: is("workStatus", "self-employed") },
+          ...address("employer", { required: true }),
+          { id: "jobDuties", label: "What does your job involve?", type: "textarea" },
+        ],
+      },
+      {
+        title: "Proof of employment",
+        hint: "For example your employment certificate, offer letter, joining letter, recent payslips or leave approval.",
+        when: is("workStatus", "employed", "government"),
+        fields: [
+          { id: "employmentFiles", label: "Proof of employment", type: "files", fileTypes: PAPERS },
+        ],
+      },
+      {
+        title: "Business papers",
+        hint: "For example your business registration, tax returns, bank statements, licences or accounts.",
+        when: is("workStatus", "self-employed"),
+        fields: [
+          {
+            id: "businessFiles",
+            label: "Business papers",
+            type: "files",
+            fileTypes: PAPERS,
+          },
+        ],
+      },
+      {
+        title: "Current school or university",
+        when: is("workStatus", "student"),
+        fields: [
+          { id: "currentSchool", label: "Name", type: "text", required: true },
+          { id: "currentCourse", label: "Course or class", type: "text", required: true },
+          { id: "currentSchoolPhone", label: "Phone", type: "tel" },
+          { id: "currentSchoolAddress", label: "Address", type: "textarea", required: true },
+        ],
+      },
+      {
+        title: "Student documents",
+        when: is("workStatus", "student"),
+        fields: [
+          { id: "feeReceiptFiles", label: "Fee payment receipts", type: "files", fileTypes: PAPERS },
+          { id: "studentIdFiles", label: "Student ID card", type: "files", fileTypes: PAPERS },
+          { id: "studentOtherFiles", label: "Other student documents", type: "files", fileTypes: PAPERS },
+        ],
+      },
+      {
+        title: "Work history",
+        fields: [
+          {
+            id: "previousJobs",
+            label: "Jobs in the last 5 years",
+            type: "list",
+            itemName: "job",
+            hint: "Leave out your current job.",
+            fields: [
+              { id: "employer", label: "Employer", type: "text", required: true },
+              { id: "title", label: "Job title", type: "text", required: true },
+              { id: "from", label: "From", type: "date", date: "past", required: true },
+              { id: "to", label: "To", type: "date", date: "past", required: true, check: (v, _a, row) => (row.from && v < row.from ? "Must be on or after the start date." : undefined) },
+              { id: "address", label: "Employer address and phone", type: "text", max: 300 },
+              { id: "supervisor", label: "Supervisor", type: "text" },
+            ],
+          },
+          upload("experienceFiles", "Experience or relieving letters"),
+        ],
+      },
+      {
+        title: "Education",
+        fields: [
+          {
+            id: "educationLevel",
+            label: "Highest level completed",
+            type: "select",
+            required: true,
+            options: [
+              ["none", "None"],
+              ["primary", "Primary school"],
+              ["secondary", "Secondary school"],
+              ["diploma", "Diploma or vocational"],
+              ["bachelor", "Bachelor's degree"],
+              ["master", "Master's degree"],
+              ["doctorate", "Doctorate"],
+            ],
+          },
+          {
+            id: "education",
+            label: "Schools and universities attended",
+            type: "list",
+            itemName: "school",
+            fields: [
+              { id: "name", label: "Name", type: "text", required: true },
+              { id: "course", label: "Course or qualification", type: "text" },
+              { id: "place", label: "City and country", type: "text" },
+              { id: "from", label: "From", type: "date", date: "past" },
+              { id: "to", label: "To", type: "date" },
+            ],
+          },
+          upload("educationFiles", "Degree certificates and mark sheets"),
+        ],
+      },
+      {
+        title: "Service and memberships",
+        fields: [
+          ...ask("militaryService", "Have you served in a military, police or security organisation?", "Country, branch, rank, role and dates"),
+          ...ask("specialTraining", "Do you have training in firearms, explosives, or nuclear, biological or chemical materials?"),
+          { id: "organisations", label: "Professional, social or charity organisations you belong to", type: "textarea" },
+          upload("serviceFiles", "Service record or discharge papers", { when: yes("militaryService") }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "finance",
+    title: "Financial status",
+    groups: [
+      {
+        title: "Income and savings",
+        fields: [
+          { id: "savings", label: "Savings, with currency", type: "text" },
+          { id: "annualIncome", label: "Yearly income, with currency", type: "text" },
+          { id: "otherIncome", label: "Other income", type: "text", hint: "For example rent, pension or investments." },
+          { id: "monthlySpending", label: "Usual monthly spending, with currency", type: "text" },
+          { id: "property", label: "Property or assets you own", type: "textarea" },
+          upload("bankFiles", "Bank statements", { hint: "Usually the last 3 to 6 months." }),
+          upload("incomeFiles", "Tax returns or proof of income"),
+          upload("propertyFiles", "Property or investment papers"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "history",
+    title: "Travel history",
+    groups: [
+      {
+        title: "Other travel",
+        fields: [
+          {
+            id: "trips",
+            label: "Countries visited in the last 10 years",
+            type: "list",
+            itemName: "trip",
+            fields: [
+              { id: "country", label: "Country", type: "country", required: true },
+              { id: "from", label: "Arrived", type: "date", date: "past" },
+              { id: "to", label: "Left", type: "date", date: "past" },
+              { id: "purpose", label: "Purpose", type: "text" },
+            ],
+          },
+          {
+            id: "validVisas",
+            label: "Valid visas and residence permits you hold",
+            type: "list",
+            itemName: "visa",
+            hint: "Include every country.",
+            fields: [
+              { id: "country", label: "Country", type: "country", required: true },
+              { id: "type", label: "Type", type: "text" },
+              { id: "number", label: "Number", type: "text", max: 40 },
+              { id: "expires", label: "Valid until", type: "date", required: true },
+            ],
+          },
+          upload("validVisaFiles", "Copies of valid visas and entry stamps"),
+        ],
+      },
+      {
+        title: "Refusals and immigration problems",
+        hint: "Answer for every country, not only this one.",
+        fields: [
+          ...ask("visaRefused", "Have you ever been refused a visa?", "Country, date, visa type and reason given"),
+          ...ask("entryRefused", "Have you ever been refused entry at a border?", "Country, date and reason"),
+          ...ask("visaCancelled", "Has a visa of yours ever been cancelled or revoked?", "Country, date and reason"),
+          ...ask("deported", "Have you ever been deported, removed or told to leave a country?", "Country, date and reason"),
+          ...ask("overstayed", "Have you ever overstayed a visa or broken its conditions?", "Country, dates and what happened"),
+          upload("refusalFiles", "Refusal letters and related papers", { when: anyYes("visaRefused", "entryRefused", "visaCancelled", "deported", "overstayed") }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "background",
+    title: "Health and background",
+    groups: [
+      {
+        title: "Health",
+        fields: [
+          ...ask("disability", "Do you need any assistance or accessibility support?", "What support do you need?"),
+          ...ask("drugUse", "Have you ever been addicted to, or misused, drugs?"),
+          { id: "vaccinations", label: "Vaccinations", type: "textarea", hint: "For example yellow fever, polio or COVID-19, with dates." },
+          upload("vaccinationFiles", "Vaccination certificates"),
+        ],
+      },
+      {
+        title: "Legal and security questions",
+        hint: "Visa offices ask everyone these questions. A wrong answer can lead to a refusal, so answer honestly.",
+        fields: [
+          ...ask("arrested", "Have you ever been arrested or convicted of any offence, in any country?", "Offence, country, date and outcome"),
+          ...ask("pendingCase", "Are any charges or court cases pending against you?"),
+          ...ask("drugTrafficking", "Have you ever been involved in making, selling or trafficking drugs?"),
+          ...ask("humanTrafficking", "Have you ever been involved in human trafficking, smuggling or prostitution?"),
+          ...ask("moneyLaundering", "Have you ever been involved in money laundering or fraud?"),
+          ...ask("terrorism", "Have you ever supported, belonged to or taken part in a terrorist or extremist group?"),
+          ...ask("warCrimes", "Have you ever taken part in genocide, torture, war crimes or other human rights abuses?"),
+          ...ask("falseInformation", "Have you ever given false information or documents for a visa?"),
+          ...ask("illegalWork", "Have you ever worked abroad without permission?"),
+          upload("policeFiles", "Police clearance certificate"),
+          upload("courtFiles", "Court or police papers", { when: anyYes("arrested", "pendingCase") }),
+        ],
+      },
+    ],
+  },
+];
+
+/** Everything an application holds. */
+export const SECTIONS: Section[] = [...TRIP_SECTIONS, ...PROFILE_SECTIONS];
+
+const PROFILE_IDS = new Set(PROFILE_SECTIONS.map((section) => section.id));
+
+/** Whether a section comes from the traveller's profile. */
+export const isFromProfile = (section: { id: string }) => PROFILE_IDS.has(section.id);

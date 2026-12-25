@@ -17,7 +17,7 @@ import {
   withoutSignature,
   type Change,
 } from "./visa/review";
-import { SECTIONS } from "./visa/sections";
+import { TRIP_SECTIONS } from "./visa/sections";
 
 // The agency's view of applications. It sees submitted ones and those it sent
 // back for corrections; drafts never submitted stay private to the traveller. Callers must check getCurrentAgency().
@@ -55,7 +55,7 @@ export function listDrafts() {
     .all() as (ApplicationRow & { email: string })[];
   return rows.map((row) => ({
     email: row.email,
-    done: completedSections(SECTIONS, toApplication(row).answers),
+    done: completedSections(TRIP_SECTIONS, toApplication(row).answers),
     updatedAt: row.updated_at,
   }));
 }

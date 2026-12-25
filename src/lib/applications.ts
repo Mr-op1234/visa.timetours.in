@@ -8,7 +8,8 @@ import type { Traveller } from "./travellers";
 import { applyChanges, completedSections, dropHidden, sectionErrors, withoutFiles } from "./visa/answers";
 import type { ExtraForm } from "./visa/extra-forms";
 import type { FileInfo } from "./visa/files";
-import { PROFILE_SECTIONS, sectionsFor, type FormKind } from "./visa/profile";
+import { sectionsFor, type FormKind } from "./visa/profile";
+import { PROFILE_SECTIONS } from "./visa/sections";
 import { agencyMayEdit, describeChanges, describeTarget } from "./visa/review";
 import type { Answers, Section } from "./visa/types";
 
@@ -164,6 +165,41 @@ export function saveAnswers(travellerId: number, id: string, changes: unknown): 
       return true;
     })
     .immediate();
+}
+
+/** Copies the profile's answers and documents to where an unsent application has none. */
+export async function fillBlanksFromProfile(travellerId: number, id: string): Promise<boolean> {
+  const profile = getProfile(travellerId);
+  const before = getApplication(travellerId, id);
+  if (!isProfileComplete(profile) || before?.status !== "draft") return false;
+  const known = dropHidden(PROFILE_SECTIONS, profile.answers);
+  const files = await copyFiles(
+    profile.files.filter((file) => known[file.field] && !before.answers[file.field]?.length),
+  );
+  const db = getDb();
+  let saved = false;
+  try {
+    saved = db
+      .transaction(() => {
+        const current = getApplication(travellerId, id);
+        // Anything saved meanwhile could clash with the copies, so start over.
+        if (current?.status !== "draft" || current.updatedAt !== before.updatedAt) return false;
+        const sections = sectionsFor(current);
+        const blank = Object.entries(known).filter(([field]) => !current.answers[field]?.length);
+        const answers = applyChanges(sections, current.answers, Object.fromEntries(blank));
+        db.prepare("UPDATE applications SET answers = ?, updated_at = ? WHERE id = ?").run(
+          JSON.stringify(withoutFiles(sections, answers)),
+          Date.now(),
+          id,
+        );
+        files.save(id);
+        return true;
+      })
+      .immediate();
+  } finally {
+    if (!saved) await files.discard();
+  }
+  return saved;
 }
 
 export async function submitApplication(

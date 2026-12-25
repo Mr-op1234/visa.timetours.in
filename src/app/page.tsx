@@ -10,7 +10,7 @@ import {
 import { getCurrentTraveller } from "@/lib/session";
 import { completedSections, displayAnswer } from "@/lib/visa/answers";
 import { sectionsWith } from "@/lib/visa/extra-forms";
-import { PROFILE_SECTIONS } from "@/lib/visa/profile";
+import { isFromProfile, PROFILE_SECTIONS } from "@/lib/visa/sections";
 import { formatTime, overview } from "@/lib/visa/review";
 import {
   removeDraft,
@@ -173,7 +173,8 @@ function stateOf(application: Application) {
       action: "Correct",
       colour: BADGE_COLOURS.amber,
     };
-  const sections = sectionsWith(application.extraForms);
+  // What came from the profile is already filled in, so only the trip counts.
+  const sections = sectionsWith(application.extraForms).filter((s) => !isFromProfile(s));
   if (application.status === "draft")
     return {
       label: `Draft, ${completedSections(sections, application.answers)} of ${sections.length} done`,

@@ -1,6 +1,6 @@
 import { cleanText } from "./answers";
 import { FILE_TYPES, type FileType } from "./files";
-import { PAPERS, SECTIONS } from "./sections";
+import { PAPERS, PROFILE_SECTIONS, SECTIONS, TRIP_SECTIONS } from "./sections";
 import type { Field, Section } from "./types";
 
 // Extra forms: questions and documents that only one application needs, such as
@@ -20,13 +20,14 @@ export const EXTRA_TITLE = "Extra forms";
 export const MAX_FORMS = 20;
 export const MAX_QUESTIONS = 40;
 
-/** All sections of one application's form. The declaration stays last. */
+/** All sections of one application's form. Extra forms go before the declaration. */
 export const sectionsWith = (forms: ExtraForm[]): Section[] =>
   forms.length
     ? [
-        ...SECTIONS.slice(0, -1),
+        ...TRIP_SECTIONS.slice(0, -1),
         { id: EXTRA, title: EXTRA_TITLE, groups: forms },
-        ...SECTIONS.slice(-1),
+        ...TRIP_SECTIONS.slice(-1),
+        ...PROFILE_SECTIONS,
       ]
     : SECTIONS;
 

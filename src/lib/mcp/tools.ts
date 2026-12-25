@@ -43,8 +43,8 @@ import {
   STATUS_LABELS,
   statusOf,
 } from "../visa/review";
-import { PROFILE_SECTIONS, sectionsFor } from "../visa/profile";
-import { SECTIONS } from "../visa/sections";
+import { sectionsFor } from "../visa/profile";
+import { PROFILE_SECTIONS, SECTIONS, TRIP_SECTIONS } from "../visa/sections";
 import type { Field, Row } from "../visa/types";
 import { readDocument, type Block } from "./documents";
 import { resolveEdits } from "./edits";
@@ -53,7 +53,7 @@ export const INSTRUCTIONS = `You help the staff of Time Tours, a travel agency, 
 
 Working with applications:
 - Start with list_clients to find an application_id, then get_client_details to read it. Open the actual documents with document_ids before saying whether they match the form.
-- Each client also has a personal profile that stays the same across trips: identity, passport, contact, family, work, travel history and finances. Use list_accounts to see who has signed up and get_client_profile to read one. A new application starts as a copy of the profile, so the two can differ later; for a visa, the application is what counts. Profiles are read-only here: only the client can change theirs.
+- Each client also has a personal profile that stays the same across trips: identity, passport, contact, family, work, education, finances, travel history, past refusals, and health and legal background. Use list_accounts to see who has signed up and get_client_profile to read one. The visa form itself only asks about the trip. A new application starts with a copy of the profile, so the two can differ later; for a visa, the application is what counts. Profiles are read-only here: only the client can change theirs.
 - When checking documents, compare names, dates, passport number and expiry with the answers exactly, and report each mismatch with both values. Say so when an image is unreadable instead of guessing.
 - For a destination's requirements, look up its official embassy, consulate or visa centre checklist with your own web search, name the source, and compare it with the answers, documents and documents_not_uploaded. Requirements change, so don't rely on memory.
 - The usual form is the same for every country. When the destination asks for something it doesn't cover, use add_forms to add those questions and documents to that client's form. Check get_client_details first, so you don't ask for what is already there, and take the questions from the official source, not from memory. Then send the application back, so the client can fill them in.
@@ -310,7 +310,7 @@ export function registerTools(server: McpServer) {
             applications: applications.slice(0, limit).map(summary),
             not_submitted_yet: drafts.slice(0, limit).map((draft) => ({
               email: draft.email,
-              progress: `${draft.done} of ${SECTIONS.length} sections done`,
+              progress: `${draft.done} of ${TRIP_SECTIONS.length} trip sections done`,
               last_saved: formatTime(draft.updatedAt),
             })),
           }),

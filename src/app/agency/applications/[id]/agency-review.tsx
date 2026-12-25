@@ -18,6 +18,7 @@ import {
   type Change,
   type Comment,
 } from "@/lib/visa/review";
+import { isFromProfile } from "@/lib/visa/sections";
 import type { Answers } from "@/lib/visa/types";
 import { confirmApplication, removeForm, saveChanges } from "../../actions";
 import { AddForm } from "./add-form";
@@ -372,8 +373,13 @@ export function AgencyReview({
           className="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto"
         >
           <ol className="space-y-0.5">
-            {pages.map(({ id: pageId, title }) => (
+            {pages.map(({ id: pageId, title }, i) => (
               <li key={pageId}>
+                {(i === 0 || (isFromProfile({ id: pageId }) && !isFromProfile(pages[i - 1]))) && (
+                  <p className="px-3 pt-4 pb-1 text-sm text-slate-500 first:pt-0">
+                    {i === 0 ? "This trip" : "From the profile"}
+                  </p>
+                )}
                 <button
                   type="button"
                   aria-current={pageId === page.id ? "page" : undefined}

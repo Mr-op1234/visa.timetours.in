@@ -34,6 +34,7 @@ async function Profile() {
         savedFiles={profile.files}
         extraForms={profile.extraForms}
         startAtReview={isProfileComplete(profile)}
+        hasProfile
         returned={false}
         comments={[]}
       />

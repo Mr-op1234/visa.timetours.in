@@ -1,6 +1,6 @@
 import { BADGE, BADGE_COLOURS } from "@/app/table-styles";
 import { profileState, type Client } from "@/lib/clients";
-import { PROFILE_SECTIONS } from "@/lib/visa/profile";
+import { PROFILE_SECTIONS } from "@/lib/visa/sections";
 
 const COLOURS = {
   complete: BADGE_COLOURS.emerald,

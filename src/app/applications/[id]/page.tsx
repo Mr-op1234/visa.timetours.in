@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CommentList } from "@/app/comment-list";
 import { Header } from "@/app/header";
-import { getApplication } from "@/lib/applications";
+import { getApplication, getProfile, isProfileComplete } from "@/lib/applications";
 import { listComments } from "@/lib/comments";
 import { getCurrentTraveller } from "@/lib/session";
 import { formatDate } from "@/lib/visa/answers";
@@ -43,6 +43,7 @@ async function ApplicationView({ params }: Pick<PageProps<"/applications/[id]">,
           savedFiles={application.files}
           extraForms={application.extraForms}
           startAtReview={application.returnedAt !== null}
+          hasProfile={isProfileComplete(getProfile(traveller.id))}
           returned={application.returnedAt !== null}
           comments={comments}
         />

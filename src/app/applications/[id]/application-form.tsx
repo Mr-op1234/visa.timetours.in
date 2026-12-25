@@ -15,8 +15,9 @@ import {
   sectionOf,
   type Comment,
 } from "@/lib/visa/review";
+import { isFromProfile } from "@/lib/visa/sections";
 import type { Answers, Section, Value } from "@/lib/visa/types";
-import { submit } from "../actions";
+import { fillFromProfile, submit } from "../actions";
 import { inputId } from "./input-id";
 import { SectionFields } from "./section-fields";
 import { Summary } from "./summary";
@@ -37,6 +38,7 @@ export function ApplicationForm({
   savedFiles,
   extraForms,
   startAtReview,
+  hasProfile,
   returned,
   comments,
 }: {
@@ -47,6 +49,8 @@ export function ApplicationForm({
   extraForms: ExtraForm[];
   /** Opens the last page instead of the first. */
   startAtReview: boolean;
+  /** Whether there is a complete profile to copy from. */
+  hasProfile: boolean;
   /** Sent back by the agency, whose comments say what to correct. */
   returned: boolean;
   comments: Comment[];
@@ -59,22 +63,30 @@ export function ApplicationForm({
     () => sectionsFor({ kind, extraForms }),
     [kind, extraForms],
   );
+  // An application only asks about the trip. What was copied from the profile is
+  // shown for checking at the end, and each of its pages can be opened from there.
+  const isProfile = kind === "profile";
+  const asked = sections.filter((s) => isProfile || !isFromProfile(s));
+  const copied = sections.filter((s) => !asked.includes(s));
   const steps = [
-    ...sections.map((s) => ({ id: s.id, title: s.title })),
+    ...asked.map((s) => ({ id: s.id, title: s.title })),
     {
       id: REVIEW,
-      title: kind === "profile" ? "Check and save" : "Review and submit",
+      title: isProfile ? "Check and save" : "Review and submit",
     },
   ];
 
   // The current step lives in the URL, so Back and reload work.
   const requested =
     useSearchParams().get("step") ?? (startAtReview ? REVIEW : null);
-  const index = Math.max(
-    0,
-    steps.findIndex((step) => step.id === requested),
-  );
-  const step = steps[index];
+  const detail = copied.find((s) => s.id === requested);
+  const index = detail
+    ? steps.length - 1
+    : Math.max(
+        0,
+        steps.findIndex((step) => step.id === requested),
+      );
+  const step = detail ?? steps[index];
   const section = sections.find((s) => s.id === step.id);
 
   const router = useRouter();
@@ -137,6 +149,8 @@ export function ApplicationForm({
 
   const leftOn = (stepId: string) => Object.keys(errors[stepId] ?? {}).length;
   const left = leftOn(step.id);
+  const progress = (stepId: string) =>
+    leftOn(stepId) ? ` (${leftOn(stepId)} left)` : " (done)";
 
   return (
     <>
@@ -154,7 +168,7 @@ export function ApplicationForm({
             }}
             className="font-medium text-teal-800 hover:underline"
           >
-            {kind === "profile" ? "Home" : "All applications"}
+            {isProfile ? "Home" : "All applications"}
           </Link>
           <SaveStatus state={state} onRetry={flush} />
         </div>
@@ -176,7 +190,9 @@ export function ApplicationForm({
       <main className="mx-auto w-full max-w-3xl px-6 pt-8 pb-16">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-slate-600">
           <p>
-            Page {index + 1} of {steps.length}
+            {detail
+              ? "From your profile"
+              : `Page ${index + 1} of ${steps.length}`}
           </p>
           <label className="flex items-center gap-2">
             Go to
@@ -188,10 +204,19 @@ export function ApplicationForm({
               {steps.map(({ id: stepId, title }, i) => (
                 <option key={stepId} value={stepId}>
                   {i + 1}. {title}
-                  {stepId !== REVIEW &&
-                    (leftOn(stepId) ? ` (${leftOn(stepId)} left)` : " (done)")}
+                  {stepId !== REVIEW && progress(stepId)}
                 </option>
               ))}
+              {copied.length > 0 && (
+                <optgroup label="From your profile">
+                  {copied.map(({ id: stepId, title }) => (
+                    <option key={stepId} value={stepId}>
+                      {title}
+                      {progress(stepId)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
         </div>
@@ -203,11 +228,13 @@ export function ApplicationForm({
         >
           {step.title}
         </h1>
-        {kind === "profile" && index === 0 && (
+        {(index === 0 || detail) && (
           <p className="mt-2 text-slate-600">
-            Your profile holds the details that stay the same for every trip. We
-            copy them into each visa application you start. Time Tours can see
-            your profile.
+            {detail
+              ? "Copied from your profile. Changes you make here are for this application only."
+              : isProfile
+                ? "Your profile holds everything that stays the same for every trip. We copy it into each visa application you start. Time Tours can see your profile."
+                : "These pages are only about this trip. Your personal details come from your profile, and you can check them on the last page."}
           </p>
         )}
         {section && (
@@ -239,7 +266,7 @@ export function ApplicationForm({
               onChange={change}
             />
             <div className="mt-12 flex flex-wrap justify-between gap-4 border-t border-slate-200 pt-6">
-              {index > 0 && (
+              {index > 0 && !detail && (
                 <button
                   type="button"
                   className={SECONDARY}
@@ -251,9 +278,9 @@ export function ApplicationForm({
               <button
                 type="button"
                 className={`${PRIMARY} ml-auto`}
-                onClick={() => goTo(steps[index + 1].id)}
+                onClick={() => goTo(detail ? REVIEW : steps[index + 1].id)}
               >
-                Next: {steps[index + 1].title}
+                {detail ? "Back to review" : `Next: ${steps[index + 1].title}`}
               </button>
             </div>
           </>
@@ -264,6 +291,7 @@ export function ApplicationForm({
             sections={sections}
             answers={answers}
             files={files}
+            hasProfile={hasProfile}
             returned={returned}
             comments={comments}
             errors={errors}
@@ -309,6 +337,7 @@ function Review({
   sections,
   answers,
   files,
+  hasProfile,
   returned,
   comments,
   errors,
@@ -320,6 +349,7 @@ function Review({
   sections: Section[];
   answers: Answers;
   files: FileInfo[];
+  hasProfile: boolean;
   returned: boolean;
   comments: Comment[];
   errors: Record<string, Record<string, string>>;
@@ -331,6 +361,16 @@ function Review({
   const [submitting, startSubmit] = useTransition();
   const [failure, setFailure] = useState<string>();
   const incomplete = sections.filter((s) => Object.keys(errors[s.id]).length);
+  const missesProfile = !isProfile && incomplete.some(isFromProfile);
+
+  function fill() {
+    startSubmit(async () => {
+      const saved = await flush();
+      const result = saved ? await fillFromProfile(id).catch(() => null) : null;
+      if (result?.ok) router.refresh();
+      else setFailure(result?.error ?? "Couldn't reach the server. Try again.");
+    });
+  }
 
   function send() {
     startSubmit(async () => {
@@ -360,6 +400,29 @@ function Review({
           answers={answers}
           goTo={goTo}
         />
+      )}
+      {missesProfile && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-300 px-5 py-4">
+          <p className="min-w-0 flex-1 basis-64 text-slate-700">
+            {hasProfile
+              ? "Some personal details are missing here. Copy the blank ones from your profile."
+              : "Some personal details are missing here. Complete your profile first, then copy them in one step."}
+          </p>
+          {hasProfile ? (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={fill}
+              className={SECONDARY}
+            >
+              Copy from profile
+            </button>
+          ) : (
+            <Link href="/" className={SECONDARY}>
+              Go to your profile
+            </Link>
+          )}
+        </div>
       )}
       {incomplete.length > 0 ? (
         <Unfinished
@@ -427,7 +490,9 @@ function Corrections({
 }) {
   const extra = sections.find((section) => section.id === EXTRA);
   const blank =
-    extra?.groups.flatMap((g) => g.fields).filter((f) => !answers[f.id]?.length) ?? [];
+    extra?.groups
+      .flatMap((g) => g.fields)
+      .filter((f) => !answers[f.id]?.length) ?? [];
   const required = blank.filter((field) => field.required).length;
   return (
     <section className="mt-6">
@@ -525,7 +590,10 @@ function Unfinished({
               <th scope="col" className="px-4 py-2.5 font-semibold">
                 Question
               </th>
-              <th scope="col" className="w-2/5 px-4 py-2.5 font-semibold sm:w-1/4">
+              <th
+                scope="col"
+                className="w-2/5 px-4 py-2.5 font-semibold sm:w-1/4"
+              >
                 What to do
               </th>
             </tr>

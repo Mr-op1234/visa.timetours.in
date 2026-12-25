@@ -6,7 +6,7 @@ import { Summary } from "@/app/applications/[id]/summary";
 import { Header } from "@/app/header";
 import { getCurrentAgency } from "@/lib/agency";
 import { getClient } from "@/lib/clients";
-import { PROFILE_SECTIONS } from "@/lib/visa/profile";
+import { PROFILE_SECTIONS } from "@/lib/visa/sections";
 import {
   formatTime,
   overview,

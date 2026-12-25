@@ -2,6 +2,7 @@ import { formatText, rowFileKey, visibleGroups, visibleRowFields } from "@/lib/v
 import { EXTRA } from "@/lib/visa/extra-forms";
 import { formatSize, type FileInfo } from "@/lib/visa/files";
 import { sectionTarget } from "@/lib/visa/review";
+import { isFromProfile } from "@/lib/visa/sections";
 import type { Answers, Field, Row, Section } from "@/lib/visa/types";
 import { FileLink } from "./file-upload";
 
@@ -52,7 +53,11 @@ export function Summary({
   onEdit?: (sectionId: string) => void;
   noteFor?: NoteFor;
 }) {
-  return sections.filter((section) => !only || section.id === only).map((section) => {
+  return sections
+    .filter((section) => !only || section.id === only)
+    .map((section, index, shown) => {
+    // Where the trip's sections end and the personal ones begin.
+    const startsProfile = index > 0 && isFromProfile(section) && !isFromProfile(shown[index - 1]);
     const groups = visibleGroups(section, answers)
       .map((group) => ({
         ...group,
@@ -63,6 +68,11 @@ export function Summary({
       .filter((group) => group.fields.length);
     return (
       <section key={section.id} id={section.id} className={only ? "" : "mt-12 scroll-mt-6"}>
+        {startsProfile && (
+          <p className="mb-6 border-t border-slate-300 pt-8 text-slate-600">
+            The details below come from the personal profile.
+          </p>
+        )}
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-2xl font-semibold text-slate-900">{section.title}</h2>
           {onEdit && (

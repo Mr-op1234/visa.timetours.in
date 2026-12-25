@@ -7,7 +7,7 @@ import {
 } from "./applications";
 import { getDb } from "./db";
 import { completedSections } from "./visa/answers";
-import { PROFILE_SECTIONS } from "./visa/profile";
+import { PROFILE_SECTIONS } from "./visa/sections";
 
 // Everyone with an account, for the agency. Unlike unsent applications, profiles
 // can be read while they are being filled in, and the traveller is told so.

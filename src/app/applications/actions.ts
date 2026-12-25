@@ -6,6 +6,7 @@ import {
   createApplication,
   createProfile,
   deleteDraft,
+  fillBlanksFromProfile,
   saveAnswers,
   submitApplication,
 } from "@/lib/applications";
@@ -45,6 +46,14 @@ export async function saveDraft(id: string, changes: unknown): Promise<SaveResul
   return saveAnswers(traveller.id, String(id), changes)
     ? { ok: true }
     : { ok: false, error: "This application can no longer be edited." };
+}
+
+export async function fillFromProfile(id: string): Promise<SaveResult> {
+  const traveller = await getCurrentTraveller();
+  if (!traveller) return { ok: false, error: SIGNED_OUT };
+  return (await fillBlanksFromProfile(traveller.id, String(id)))
+    ? { ok: true }
+    : { ok: false, error: "Couldn't copy your profile. Reload the page and try again." };
 }
 
 export async function submit(id: string): Promise<SaveResult> {
