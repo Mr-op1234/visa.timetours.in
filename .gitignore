@@ -46,3 +46,6 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# local SQLite database (traveller data, never commit)
+/data/
