@@ -10,13 +10,16 @@ const WINDOW_MS = 15 * 60 * 1000;
 
 export const TOO_MANY_ATTEMPTS = "Too many wrong attempts. Wait 15 minutes, then try again.";
 
+// Only the header set by the proxy in front can be trusted: a visitor could
+// send any other one with a made-up address on every try.
+const ADDRESS_HEADER = process.env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : "cf-connecting-ip";
+
 type Attempts = { failures: number; until: number };
 const store = globalThis as unknown as { loginAttempts?: Map<string, Attempts> };
 const attempts = (store.loginAttempts ??= new Map());
 
 export async function loginAttempt(email: string) {
-  // Set by Cloudflare; without it the visitor is on this computer or network.
-  const address = (await headers()).get("cf-connecting-ip") ?? "local";
+  const address = (await headers()).get(ADDRESS_HEADER) ?? "local";
   const key = `${address} ${email}`;
   const now = Date.now();
   for (const [other, { until }] of attempts) if (until <= now) attempts.delete(other);
